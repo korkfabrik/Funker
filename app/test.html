@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Funker">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#D9D2F5">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<title>Funker Test</title>
+<style>
+:root { --bg: #F6F4FC; --card: #FFFFFF; --text: #1E1838; --muted: #5E5878; --line: #DCD6EE; --accent: #2E2463; --soft: #D9D2F5; --rec: #C62D3A; --ok: #1E7A4E; --warn: #9A5B00; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #14121D; --card: #1F1B2E; --text: #EEEAFB; --muted: #A9A2C6; --line: #352F4C; --accent: #D9D2F5; --soft: #3A3160; --rec: #FF6B76; --ok: #5BD08F; --warn: #F2B65A; }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.45 -apple-system, system-ui, sans-serif; }
+body { padding: max(16px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom)); }
+h1 { font-size: 24px; margin: 4px 0 2px; }
+h2 { font-size: 17px; margin: 0 0 8px; }
+p { margin: 0 0 8px; }
+.muted { color: var(--muted); font-size: 14px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px; margin-top: 14px; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+select { max-width: 100%; }
+button, select { font: inherit; min-height: 44px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--text); padding: 0 14px; }
+button.primary { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+button:disabled { opacity: .45; }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0; font-size: 14px; }
+dt { color: var(--muted); }
+dd { margin: 0; word-break: break-word; }
+#hold { width: 100%; height: 34vh; min-height: 200px; margin-top: 14px; border-radius: 10px; border: none; background: var(--accent); color: var(--bg); font-size: 22px; font-weight: 600; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; }
+#hold.rec { background: var(--rec); color: #fff; }
+#hold.cancel { background: var(--muted); color: #fff; }
+#hold small { font-size: 15px; font-weight: 400; opacity: .9; }
+#timer { font-size: 40px; font-variant-numeric: tabular-nums; }
+.ok { color: var(--ok); } .err { color: var(--rec); } .warn { color: var(--warn); }
+.mode { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 10px; }
+.seg { font-size: 14px; margin: 6px 0; }
+.seg .t { white-space: pre-wrap; }
+textarea { width: 100%; min-height: 120px; font: 13px/1.4 ui-monospace, monospace; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--text); padding: 8px; }
+audio { width: 100%; margin-top: 8px; }
+</style>
+</head>
+<body>
+<h1>Funker Test</h1>
+<p class="muted">Prüft Anmeldung, Mikrofon und Spracherkennung, bevor die eigentliche App gebaut wird. Ergebnis unten kopieren und an Claude schicken.</p>
+
+<div class="card">
+  <h2>1. Verbindung</h2>
+  <dl id="info"><dt>Status</dt><dd>Anmeldung läuft …</dd></dl>
+</div>
+
+<div class="card">
+  <h2>2. Spracherkennung</h2>
+  <div class="row">
+    <select id="stt" aria-label="Spracherkennung" style="flex: 1 1 100%"></select>
+    <select id="lang" aria-label="Sprache"></select>
+  </div>
+  <p class="muted" id="sttinfo"></p>
+</div>
+
+<div class="card">
+  <h2>3. Mikrofon</h2>
+  <div class="row">
+    <button id="micOpen" class="primary">Mikrofon öffnen</button>
+    <button id="micClose" disabled>Schließen</button>
+  </div>
+  <dl id="micinfo" style="margin-top:8px"></dl>
+</div>
+
+<button id="hold" disabled><span id="timer">0:00</span><small id="holdHint">Erst Mikrofon öffnen</small></button>
+
+<div class="card" id="result" hidden>
+  <h2>4. Ergebnis</h2>
+  <p class="muted" id="recinfo"></p>
+  <audio id="play" controls></audio>
+  <div class="row" style="margin-top:8px">
+    <button id="runAll" class="primary">Alle drei Wege testen</button>
+  </div>
+  <div id="modes"></div>
+</div>
+
+<div class="card">
+  <h2>Bericht</h2>
+  <textarea id="report" readonly></textarea>
+  <div class="row" style="margin-top:8px"><button id="copy">Bericht kopieren</button><button id="logout">Abmelden</button></div>
+</div>
+
+<script type="module" src="test.js"></script>
+</body>
+</html>

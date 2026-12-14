@@ -1,0 +1,15 @@
+{
+  "name": "funker",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Hold-to-talk voice notes for Home Assistant, sent as one text email",
+  "type": "module",
+  "scripts": {
+    "setup": "npm install",
+    "test": "node tests/audio.test.mjs && bash tests/run.sh e2e-test-page"
+  },
+  "devDependencies": {
+    "ws": "8.21.3"
+  },
+  "license": "MIT"
+}

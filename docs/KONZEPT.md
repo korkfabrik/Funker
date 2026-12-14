@@ -1,0 +1,58 @@
+# Funker: Konzept
+
+Stand 14.12.2026. Gilt als Grundlage für die App. Änderungen hier nachtragen.
+
+## Idee
+
+Unterwegs Gedanken einsprechen, ohne zu tippen. Funker wandelt jede Aufnahme über Home Assistant in Text um und sammelt die Notizen als Karten. Ein Druck auf "Senden" schickt alle Notizen einer Sitzung als eine einzige Mail mit reinem Text ins Postfach. Audio wird nicht verschickt und nicht aufbewahrt.
+
+## Ablauf
+
+1. Großen Knopf gedrückt halten und sprechen. Loslassen beendet die Aufnahme.
+2. Die App schickt das Audio an die Spracherkennung von HA (Home Assistant Cloud, also Nabu Casa).
+3. Der Text erscheint als Karte. Antippen öffnet ihn zum Korrigieren. Wischen löscht.
+4. Beliebig viele weitere Aufnahmen.
+5. "Senden (n)" schickt eine Mail mit allen offenen Notizen. Danach wandern sie ins Archiv.
+
+## Entscheidungen
+
+| Thema | Entscheidung |
+|---|---|
+| Name, Symbol | Funker, Funkgerät "Klassisch" in Lavendel (`#D9D2F5` Grund, `#2E2463` Gerät), Vorlage `design/icon.svg` |
+| Ort | PWA unter `/config/www/funker/`, Adresse `https://<ha>/local/funker/` |
+| Anmeldung | HA-Login (OAuth) wie bei Merker und Essensplaner, kein Long-Lived-Token |
+| Update | Wie Merker: `ha/funker_update.sh` per `shell_command`, ausgelöst von der GitHub-Integration |
+| Aufnahme | Gedrückt halten. Unter 1 s wird verworfen. Wegziehen und loslassen bricht ab. Höchstens 5 min, Countdown ab 4:30 |
+| Mikrofon | Bleibt offen, solange die App sichtbar ist, damit der Anfang nicht fehlt |
+| Spracherkennung | `/api/stt/<entity>` in HA, Standard `stt.home_assistant_cloud`, WAV 16 kHz mono 16 bit. Lange Aufnahmen in Stücke an Sprechpausen (höchstens 45 s), weil die Cloud wohl nur rund 60 s am Stück schafft. Wird mit der Testseite geprüft |
+| Ohne Netz | Audio bleibt in IndexedDB auf dem iPhone, bis der Text da ist. Danach wird das Audio gelöscht |
+| Ablage | Eigene Local-To-do-Liste, von der App angelegt und in der App gewählt. Offen = noch nicht gesendet, erledigt = Archiv |
+| Eintrag | Titel: Uhrzeit und erste Worte. Beschreibung: ganzer Text. Fälligkeit: Aufnahmezeitpunkt |
+| Senden | Direkt aus der App: `notify.send_message` an die gewählte Entität (bei Stephan `notify.sharkx_work`). Erst nach Erfolg werden die Einträge erledigt |
+| Mail | Betreff "Sprachnotizen (n)". Je Notiz Datum, Uhrzeit, Dauer, Text. Älteste zuerst. Fußzeile mit Anzahl und Gesamtdauer |
+| Archiv | Gesendete Notizen 30 Tage in der App lesbar. Die App räumt beim Öffnen selbst auf, keine Automation nötig |
+| Sprache | Deutsch, sonst nach iPhone-Einstellung (de und en) |
+| Einstellungen | Liste, Empfänger, Spracherkennung. Gespeichert per `frontend/set_user_data`, gelten also auf allen Geräten |
+| In HA anzulegen | Nur das Update (Skript, `shell_command`, Automation). Alles andere macht die App |
+
+## Nicht in Version 1
+
+KI-Überarbeitung des Texts (Füllwörter, Aufgaben herausziehen), Abspielen der Aufnahme, mehrere Empfänger.
+
+## Mail-Beispiel
+
+```
+Betreff: Sprachnotizen (3)
+
+14.12.2026, 08:42 (0:38)
+Angebot Kältetechnik für Halle 3 nochmal mit Herrn Krause abstimmen,
+Liefertermin Februar prüfen.
+
+14.12.2026, 12:15 (1:52)
+Idee für das Dashboard: PV-Überschuss oben groß anzeigen ...
+
+14.12.2026, 17:03 (0:11)
+Milch und Batterien AA kaufen.
+
+Gesendet von Funker · 3 Notizen · 2:41 Min.
+```
