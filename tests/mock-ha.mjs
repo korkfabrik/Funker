@@ -12,10 +12,12 @@ const STT = 'stt.home_assistant_cloud';
 const MAX_SEC = Number(process.env.MOCK_STT_MAX_SEC || 60); // wie Azure: längere Stücke werden abgeschnitten
 
 let fakeVersion = null;
-let lists, userData, calls, sttCalls, sttFail, sttDelay, failNext, failService, notAdmin, seq, flows, refuseUntil;
+let lists, userData, user, calls, sttCalls, sttFail, sttDelay, failNext, failService, notAdmin, seq, flows, refuseUntil;
 function reset({ withList = true } = {}) {
   lists = withList ? { 'todo.funker': { name: 'Funker', items: [] } } : {};
-  userData = withList ? { funker_settings: { list: 'todo.funker', notify: 'notify.sharkx_work', stt: STT, lang: null } } : {};
+  // Benutzerdaten je Benutzer, wie in HA
+  user = { id: 'u1', name: 'Stephan' };
+  userData = { u1: withList ? { funker_settings: { list: 'todo.funker', notify: 'notify.sharkx_work', stt: STT, lang: null } } : {} };
   fakeVersion = null;
   calls = []; sttCalls = []; sttFail = 0; sttDelay = 0; failNext = false; failService = {}; notAdmin = false; seq = 0; flows = {}; refuseUntil = 0;
 }
@@ -65,9 +67,10 @@ const server = http.createServer(async (req, res) => {
   // Notizen ohne die Sicherung der Einstellungen. Mit all=1 alles.
   if (p === '/__mock/items') {
     const items = lists[url.searchParams.get('entity') ?? 'todo.funker']?.items ?? [];
-    return json(res, 200, url.searchParams.get('all') ? items : items.filter((i) => i.summary !== 'Funker Einstellungen'));
+    return json(res, 200, url.searchParams.get('all') ? items : items.filter((i) => !i.summary?.startsWith('Funker Einstellungen')));
   }
-  if (p === '/__mock/userdata-clear') { userData = {}; return json(res, 200, {}); }
+  if (p === '/__mock/userdata-clear') { userData[user.id] = {}; return json(res, 200, {}); }
+  if (p === '/__mock/user') { user = { id: url.searchParams.get('id'), name: url.searchParams.get('name') }; userData[user.id] ??= {}; return json(res, 200, {}); }
   if (p === '/__mock/stt-fail') { sttFail = Number(url.searchParams.get('n') ?? 1); return json(res, 200, {}); }
   if (p === '/__mock/stt-delay') { sttDelay = Number(url.searchParams.get('ms') ?? 0); return json(res, 200, {}); }
   if (p === '/__mock/fail-service') { failService[url.searchParams.get('service')] = Number(url.searchParams.get('n') ?? 1); return json(res, 200, {}); }
@@ -151,10 +154,10 @@ wss.on('connection', (ws) => {
     switch (msg.type) {
       case 'supported_features': return ok();
       case 'unsubscribe_events': return ok();
-      case 'auth/current_user': return ok({ id: 'u1', name: 'Stephan', is_owner: true, is_admin: !notAdmin });
+      case 'auth/current_user': return ok({ ...user, is_owner: true, is_admin: !notAdmin });
       case 'get_states': return ok(states());
-      case 'frontend/get_user_data': return ok({ value: userData[msg.key] ?? null });
-      case 'frontend/set_user_data': userData[msg.key] = msg.value; calls.push({ domain: 'frontend', service: 'set_user_data', data: { key: msg.key, value: msg.value } }); return ok();
+      case 'frontend/get_user_data': return ok({ value: userData[user.id]?.[msg.key] ?? null });
+      case 'frontend/set_user_data': (userData[user.id] ??= {})[msg.key] = msg.value; calls.push({ domain: 'frontend', service: 'set_user_data', user: user.id, data: { key: msg.key, value: msg.value } }); return ok();
       case 'ping': return send(ws, { id: msg.id, type: 'pong' });
       case 'todo/item/list':
         if (!lists[msg.entity_id]) return fail('invalid_entity_id', 'x');

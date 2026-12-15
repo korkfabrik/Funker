@@ -63,8 +63,9 @@ export class HA {
     this.conn.addEventListener('ready', () => this.#setStatus('online'));
     this.conn.addEventListener('disconnected', () => this.#setStatus('offline'));
     this.conn.addEventListener('reconnect-error', (_c, err) => { if (err === ERR_INVALID_AUTH) this.#forceRelogin(); });
-    this.#setStatus('online');
+    // Erst den Benutzer kennen, dann melden: die Einstellungen gehören ihm
     this.user = await this.conn.sendMessagePromise({ type: 'auth/current_user' }).catch(() => null);
+    this.#setStatus('online');
   }
 
   get online() { return this.#status === 'online' && this.conn?.connected; }

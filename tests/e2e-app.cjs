@@ -480,8 +480,8 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
   ({ page, context } = await open('?backoff=100,100,100,100'));
   await ready(page);
   // Sicherung liegt als erledigter Eintrag in der Liste und ist keine Notiz
-  await page.waitForFunction(async () => (await (await fetch('/__mock/items?all=1')).json()).some((i) => i.summary === 'Funker Einstellungen' && i.status === 'completed'), null, { timeout: 10000 });
-  const backupItem = (await mock('items?all=1')).find((i) => i.summary === 'Funker Einstellungen');
+  await page.waitForFunction(async () => (await (await fetch('/__mock/items?all=1')).json()).some((i) => i.summary === 'Funker Einstellungen · Stephan' && i.status === 'completed'), null, { timeout: 10000 });
+  const backupItem = (await mock('items?all=1')).find((i) => i.summary === 'Funker Einstellungen · Stephan');
   assert.deepEqual(JSON.parse(backupItem.description).settings.channels, [{ entity: 'notify.sharkx_work', name: '' }]);
   assert.match(await page.textContent('#notes'), /Noch keine Notizen/);
   assert.equal(await page.textContent('#archiveCount'), '');
@@ -539,7 +539,7 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
   await page.waitForFunction(() => document.getElementById('toast').textContent.includes('Einstellungen übernommen'));
   const savedNow = (await mock('calls')).filter((c) => c.service === 'set_user_data').at(-1).data.value;
   assert.deepEqual(savedNow.channels, [{ entity: 'notify.mobile_app_pixel', name: 'Handy' }]);
-  await page.waitForFunction(async () => (await (await fetch('/__mock/items?all=1')).json()).some((i) => i.summary === 'Funker Einstellungen' && i.description.includes('Handy')), null, { timeout: 10000 });
+  await page.waitForFunction(async () => (await (await fetch('/__mock/items?all=1')).json()).some((i) => i.summary === 'Funker Einstellungen · Stephan' && i.description.includes('Handy')), null, { timeout: 10000 });
   // Falsche Datei wird abgelehnt
   await page.click('#settingsBtn');
   await page.setInputFiles('#backupFile', { name: 'x.json', mimeType: 'application/json', buffer: Buffer.from('{"foo":1}') });
@@ -557,6 +557,36 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
   assert.equal(await page.locator('#notes .card.setup').count(), 0, 'eingerichtet, kein Hinweis zum Einrichten');
   await context.close();
   ok('Sicherung: als erledigter Eintrag in der Liste, als Datei laden und wiederherstellen, Rückfrage beim Wiederherstellen aus der Liste');
+
+  // 21. Einstellungen gehören dem Benutzer: Name in den Einstellungen, Sicherung je Benutzer, fremde Kopie auf dem Gerät nie hochladen
+  await mock('reset');
+  const legacy = JSON.stringify({ app: 'funker', saved: '2026-12-01T10:00:00Z', settings: { list: 'todo.funker', channels: [{ entity: 'notify.sharkx_work', name: '' }], stt: 'stt.home_assistant_cloud', lang: null } });
+  await fetch(`${BASE}/__mock/add-item?summary=${encodeURIComponent('Funker Einstellungen')}&description=${encodeURIComponent(legacy)}`);
+  ({ page, context } = await open());
+  await ready(page);
+  // Ältere Sicherung ohne Benutzer wird zur eigenen, kein zweiter Eintrag
+  await page.waitForFunction(async () => {
+    const b = (await (await fetch('/__mock/items?all=1')).json()).filter((i) => i.summary.startsWith('Funker Einstellungen'));
+    return b.length === 1 && b[0].summary === 'Funker Einstellungen · Stephan' && b[0].status === 'completed';
+  }, null, { timeout: 10000 });
+  assert.deepEqual(JSON.parse((await mock('items?all=1'))[0].description).user, { id: 'u1', name: 'Stephan' });
+  await page.click('#settingsBtn');
+  await page.waitForSelector('#userName');
+  assert.equal(await page.textContent('#userName'), 'Stephan');
+  assert.match(await page.textContent('.sheet-root.open'), /Funker Einstellungen · Stephan/);
+  await page.keyboard.press('Escape');
+  // Anderer Benutzer auf demselben Gerät, noch ohne Einstellungen
+  await fetch(`${BASE}/__mock/user?id=u2&name=Anna`);
+  const before = (await mock('calls')).length;
+  await page.reload();
+  await page.waitForSelector('#status.online');
+  await page.waitForSelector('.sheet-root.open #setSave', { timeout: 15000 });
+  assert.match(await page.locator('.sheet-root.open').last().textContent(), /^Einrichten/, 'Anna richtet selbst ein');
+  assert.doesNotMatch(await page.textContent('body'), /Sicherung gefunden/, 'Stephans Sicherung wird Anna nicht angeboten');
+  const annaCalls = (await mock('calls')).slice(before).filter((c) => c.service === 'set_user_data');
+  assert.deepEqual(annaCalls, [], 'Stephans Kopie wird nicht für Anna hochgeladen');
+  await context.close();
+  ok('Benutzer: Name in den Einstellungen, Sicherung je Benutzer, ältere übernommen, fremde Kopie auf dem Gerät nie hochgeladen');
 
   assert.deepEqual(errors, []);
   await browser.close();

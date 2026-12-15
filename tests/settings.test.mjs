@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 const store = new Map();
 globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
-const { clean, backupData, parseBackup, isBackupItem, sameSettings, BACKUP_TITLE } = await import('../app/settings.js');
+const { clean, backupData, parseBackup, isBackupItem, sameSettings, BACKUP_TITLE, backupTitle, backupOwner, ownBackup } = await import('../app/settings.js');
 
 const s = { list: 'todo.funker', channels: [{ entity: 'notify.a', name: 'Arbeit' }], stt: 'stt.cloud', lang: null };
 assert.deepEqual(clean({ list: 'todo.x', notify: 'notify.alt', stt: 'stt.y' }).channels, [{ entity: 'notify.alt', name: '' }]);
@@ -24,3 +24,31 @@ assert.ok(!isBackupItem({ summary: '14.12. 09:15 · Funker Einstellungen', descr
 assert.ok(sameSettings(s, { ...s }));
 assert.ok(!sameSettings(s, { ...s, channels: [{ entity: 'notify.a', name: 'Privat' }] }));
 console.log('OK   Sicherung in der Liste erkannt, Notizen nicht');
+
+// Je Benutzer eine Sicherung
+const stephan = { id: 'u1', name: 'Stephan' };
+const anna = { id: 'u2', name: 'Anna' };
+const item = (u, title) => ({ uid: title, summary: title, description: JSON.stringify(backupData(s, u)) });
+const mine = item(stephan, backupTitle('Stephan'));
+const hers = item(anna, backupTitle('Anna'));
+const old = item(null, BACKUP_TITLE);
+assert.equal(backupTitle('Stephan'), 'Funker Einstellungen · Stephan');
+assert.deepEqual(backupOwner(mine.description), stephan);
+assert.equal(backupOwner(old.description), null);
+assert.ok(isBackupItem(mine) && isBackupItem(hers) && isBackupItem(old));
+assert.equal(ownBackup([hers, old, mine], stephan), mine, 'eigene zuerst');
+assert.equal(ownBackup([hers, old], stephan), old, 'sonst die ältere ohne Benutzer');
+assert.equal(ownBackup([hers], stephan), null, 'nie die eines anderen');
+console.log('OK   Sicherung je Benutzer: eigene, sonst ältere, nie fremde');
+
+// Kopie auf dem Gerät gehört einem Benutzer: für einen anderen nicht hochladen
+const settingsMod = await import('../app/settings.js');
+settingsMod.setSettings(s);
+const uploads = [];
+const fakeHa = (user, remote = null) => ({ user, getUserData: async () => remote, setUserData: async (k, v) => uploads.push([user.id, v]) });
+await settingsMod.loadRemote(fakeHa(stephan));
+assert.equal(uploads.length, 1, 'eigene Kopie wird hochgeladen, wenn HA nichts hat');
+await settingsMod.loadRemote(fakeHa(anna));
+assert.equal(uploads.length, 1, 'für Anna nichts hochgeladen');
+assert.equal(settingsMod.isConfigured(), false, 'Anna startet ohne Stephans Einstellungen');
+console.log('OK   Kopie auf dem Gerät: nie für einen anderen Benutzer hochgeladen');

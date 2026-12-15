@@ -1,5 +1,6 @@
 // Einstellungen: liegen im HA-Benutzer (gelten auf allen Geräten), eine Kopie auf dem Gerät für den Start ohne Netz.
 const KEY = 'funker.settings';
+const OWNER_KEY = 'funker.settingsUser'; // HA-Benutzer, dem die Kopie auf dem Gerät gehört
 const USER_KEY = 'funker_settings';
 const FIELDS = ['list', 'stt', 'lang'];
 export const MAX_CHANNELS = 3;
@@ -34,8 +35,14 @@ export function clean(raw) {
   return out;
 }
 
+let owner = null;
+try { owner = localStorage.getItem(OWNER_KEY); } catch { /* Speicher gesperrt */ }
+
 function persist() {
-  try { localStorage.setItem(KEY, JSON.stringify(current)); } catch { /* Speicher gesperrt */ }
+  try {
+    localStorage.setItem(KEY, JSON.stringify(current));
+    if (owner) localStorage.setItem(OWNER_KEY, owner); else localStorage.removeItem(OWNER_KEY);
+  } catch { /* Speicher gesperrt */ }
   for (const l of listeners) l(current);
 }
 
@@ -61,14 +68,23 @@ export function setSettings(patch) {
   return current;
 }
 
-// Stand aus Home Assistant übernehmen (gewinnt gegenüber der Kopie auf dem Gerät)
+// Stand aus Home Assistant übernehmen (gewinnt gegenüber der Kopie auf dem Gerät).
+// Die Einstellungen gehören dem angemeldeten Benutzer. Die Kopie eines anderen Benutzers wird verworfen, nie hochgeladen.
 export async function loadRemote(ha) {
   try {
     const remote = await ha.getUserData(USER_KEY);
+    const me = ha.user?.id ?? null;
     if (remote && typeof remote === 'object') {
       current = clean(remote);
+      owner = me ?? owner;
+      persist();
+    } else if (me && owner && owner !== me) {
+      current = clean(null);
+      owner = me;
       persist();
     } else if (isConfigured()) {
+      owner = me ?? owner;
+      persist();
       await ha.setUserData(USER_KEY, current);
     }
   } catch { /* ohne Verbindung gilt die Kopie auf dem Gerät */ }
@@ -81,11 +97,35 @@ export async function saveRemote(ha) {
 /* Sicherung: dieselben Einstellungen als JSON, als erledigter Eintrag in der Liste und als Datei zum Herunterladen */
 export const BACKUP_TITLE = 'Funker Einstellungen';
 
-export const isBackupItem = (item) => item?.summary === BACKUP_TITLE && /^\s*\{/.test(item.description ?? '');
+// Je Benutzer ein Eintrag: "Funker Einstellungen · Stephan". Ältere Sicherungen haben keinen Namen.
+export const backupTitle = (name) => (name ? `${BACKUP_TITLE} · ${name}` : BACKUP_TITLE);
 
-export function backupData(s = current) {
+export const isBackupItem = (item) => (item?.summary === BACKUP_TITLE || item?.summary?.startsWith(`${BACKUP_TITLE} · `))
+  && /^\s*\{/.test(item.description ?? '');
+
+export function backupData(s = current, user = null) {
   const { list, channels, stt, lang } = clean(s);
-  return { app: 'funker', saved: new Date().toISOString(), settings: { list, channels, stt, lang } };
+  const data = { app: 'funker', saved: new Date().toISOString(), settings: { list, channels, stt, lang } };
+  if (user?.id) data.user = { id: user.id, name: user.name ?? '' };
+  return data;
+}
+
+// Wem gehört die Sicherung? null bei älteren Sicherungen ohne Benutzer
+export function backupOwner(text) {
+  try {
+    const u = JSON.parse(text)?.user;
+    return typeof u?.id === 'string' ? { id: u.id, name: typeof u.name === 'string' ? u.name : '' } : null;
+  } catch {
+    return null;
+  }
+}
+
+// Eigene Sicherung zuerst, sonst eine ältere ohne Benutzer. Die anderer Benutzer nie.
+export function ownBackup(items, user) {
+  const backups = items.filter(isBackupItem);
+  return backups.find((i) => user?.id && backupOwner(i.description)?.id === user.id)
+    ?? backups.find((i) => !backupOwner(i.description))
+    ?? null;
 }
 
 // Liefert die Einstellungen aus einer Sicherung oder null, wenn es keine brauchbare ist

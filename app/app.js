@@ -4,7 +4,7 @@ import { Pipeline } from './pipeline.js';
 import { Mic } from './mic.js';
 import { LANG, t, formatDateTime, formatDuration, formatTime, formatDay } from './i18n.js';
 import { h, toast, openSheet } from './ui.js';
-import { getSettings, setSettings, isConfigured, loadRemote, saveRemote, onSettings, currentChannel, chooseChannel, MAX_CHANNELS, BACKUP_TITLE, isBackupItem, backupData, parseBackup, sameSettings } from './settings.js';
+import { getSettings, setSettings, isConfigured, loadRemote, saveRemote, onSettings, currentChannel, chooseChannel, MAX_CHANNELS, isBackupItem, backupData, parseBackup, sameSettings, backupTitle, ownBackup } from './settings.js';
 import { encode, decode, describe, markSent, sameNote, isExpired, ARCHIVE_DAYS } from './notes.js';
 import { buildMail } from './mail.js';
 import { APP_VERSION } from './version.js';
@@ -116,7 +116,7 @@ async function subscribeList(force = false) {
     S.unsub = await ha.subscribeItems(list, (items) => {
       // Schickt HA genau den Stand, den wir schon kennen, nichts neu zeichnen.
       // Sonst wird eine Zeile, die man gerade wischt, unter dem Finger ersetzt.
-      S.backup = items.find(isBackupItem) ?? null;
+      S.backup = ownBackup(items, ha.user);
       items = items.filter((i) => !isBackupItem(i));
       if (S.reported && JSON.stringify(items) === JSON.stringify(S.reported)) { syncBackup(); return; }
       S.reported = items;
@@ -146,17 +146,19 @@ function cleanupOld() {
 // Die Einstellungen liegen zusätzlich als erledigter Eintrag in der eigenen Liste. Geschrieben wird nur, wenn sie sich unterscheiden.
 async function syncBackup() {
   const { list } = getSettings();
-  if (S.backupBusy || !ha.online || !list || S.subscribed !== list || !S.reported || !isConfigured()) return;
+  if (S.backupBusy || !ha.online || !ha.user?.id || !list || S.subscribed !== list || !S.reported || !isConfigured()) return;
+  const title = backupTitle(ha.user.name);
   const saved = S.backup ? parseBackup(S.backup.description) : null;
-  if (saved && sameSettings(saved, getSettings()) && S.backup.status === 'completed') return;
+  if (saved && sameSettings(saved, getSettings()) && S.backup.status === 'completed' && S.backup.summary === title) return;
   S.backupBusy = true;
-  const description = JSON.stringify(backupData());
+  const description = JSON.stringify(backupData(getSettings(), ha.user));
   try {
     if (S.backup) {
-      await ha.todo('update_item', list, { item: S.backup.uid, description, status: 'completed' });
+      // Ältere Sicherung ohne Benutzer wird zur eigenen
+      await ha.todo('update_item', list, { item: S.backup.uid, rename: title, description, status: 'completed' });
     } else {
-      await ha.todo('add_item', list, { item: BACKUP_TITLE, description });
-      await ha.todo('update_item', list, { item: BACKUP_TITLE, status: 'completed' });
+      await ha.todo('add_item', list, { item: title, description });
+      await ha.todo('update_item', list, { item: title, status: 'completed' });
     }
   } catch { /* klappt beim nächsten Mal */ } finally {
     S.backupBusy = false;
@@ -164,7 +166,7 @@ async function syncBackup() {
 }
 
 function downloadBackup() {
-  const blob = new Blob([JSON.stringify(backupData(), null, 2)], { type: 'application/json' });
+  const blob = new Blob([JSON.stringify(backupData(getSettings(), ha.user), null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const d = new Date();
   const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -190,7 +192,7 @@ async function applyBackup(settings) {
 async function findBackup() {
   for (const e of entitiesOf('todo')) {
     const items = await ha.listItems(e.entity_id).catch(() => []);
-    const item = items.find(isBackupItem);
+    const item = ownBackup(items, ha.user);
     const settings = item && parseBackup(item.description);
     if (settings) return { ...settings, list: e.entity_id };
   }
@@ -802,6 +804,7 @@ async function openSettings({ setup = false } = {}) {
   const info = h('div', { class: 'info' },
     h('div', { class: 'info-row' }, h('span', {}, t('settings.connection')), h('span', { class: `status ${state}` }, t(`status.${state}`))),
     h('div', { class: 'info-row' }, h('span', {}, t('settings.server')), h('span', {}, new URL(ha.auth?.data?.hassUrl ?? location.origin).host)),
+    ha.user?.name ? h('div', { class: 'info-row' }, h('span', {}, t('settings.user')), h('span', { id: 'userName' }, ha.user.name)) : null,
     h('div', { class: 'info-row' }, h('span', {}, t('settings.version')), h('span', { class: 'version' }, APP_VERSION)));
   const themeBtns = ['auto', 'light', 'dark'].map((value) => h('button', {
     class: 'btn', type: 'button', 'data-theme': value, 'aria-pressed': String(getTheme() === value),
@@ -826,7 +829,7 @@ async function openSettings({ setup = false } = {}) {
       error,
       save,
       setup ? null : section(t('settings.sectionBackup'),
-        h('p', { class: 'field-hint' }, t('backup.hint', { title: BACKUP_TITLE })),
+        h('p', { class: 'field-hint' }, t('backup.hint', { title: backupTitle(ha.user?.name) })),
         backupBtns),
       setup ? null : section(t('settings.sectionLook'),
         h('div', { class: 'seg', role: 'group', 'aria-label': t('settings.theme') }, themeBtns)),

@@ -120,7 +120,7 @@
   "send.laterStop": "Don't send",
   "settings.saveChanges": "Save changes",
   "settings.sectionBackup": "Backup",
-  "backup.hint": "Funker also keeps the settings as a completed item \"{title}\" in the list. If they are ever missing in Home Assistant, the app restores them from there.",
+  "backup.hint": "The settings belong to your Home Assistant user. Funker also keeps them as a completed item \"{title}\" in the list. If they are ever missing, the app restores them from there.",
   "backup.download": "Save as file",
   "backup.import": "Load from file",
   "backup.invalid": "This file is not a Funker backup.",
@@ -132,5 +132,6 @@
   "backup.foundTitle": "Backup found",
   "backup.foundConfirm": "The list {list} holds saved Funker settings. Apply?",
   "settings.channelUp": "Move recipient {n} up",
-  "settings.channelDown": "Move recipient {n} down"
+  "settings.channelDown": "Move recipient {n} down",
+  "settings.user": "User"
 }

@@ -35,7 +35,7 @@ Unterwegs Gedanken einsprechen, ohne zu tippen. Funker wandelt jede Aufnahme üb
 | Rot und Rückfrage | Abmelden und Aufnahme verwerfen sind rot und fragen nach. Liste wechseln fragt nach, wenn offene Notizen da sind. Löschen per Wischen hat Rückgängig |
 | Update-Hinweis | Nennt die neue Version, wie bei Merker |
 | Ohne Netz | Aufnehmen geht immer. Umgewandelt wird, sobald Verbindung besteht. "Senden" ohne Netz oder während noch umgewandelt wird plant das Senden: raus geht alles, was bis dahin aufgenommen war. Der Plan lässt sich aufheben |
-| Sicherung | Die Einstellungen liegen zusätzlich als erledigter Eintrag "Funker Einstellungen" (JSON) in der Liste. Fehlen sie in HA, bietet die App beim Start die Sicherung an. Außerdem als Datei sichern und laden |
+| Sicherung | Die Einstellungen gehören dem HA-Benutzer. Sie liegen zusätzlich als erledigter Eintrag "Funker Einstellungen · <Name>" (JSON mit Benutzer-ID) in der Liste, je Benutzer einer. Eine ältere Sicherung ohne Namen übernimmt der erste Benutzer. Die Kopie auf dem Gerät wird nie für einen anderen Benutzer hochgeladen. Fehlen sie in HA, bietet die App beim Start die Sicherung an. Außerdem als Datei sichern und laden |
 | Speichern | Der Knopf in den Einstellungen erscheint erst bei einer Änderung. Erscheinungsbild gilt sofort und nur für das Gerät |
 | Mail | Betreff "Sprachnotizen (n)". Je Notiz Datum, Uhrzeit, Dauer, Text. Älteste zuerst. Fußzeile mit Anzahl und Gesamtdauer |
 | Archiv | Gesendete Notizen 30 Tage in der App lesbar. Die App räumt beim Öffnen selbst auf, keine Automation nötig |
