@@ -29,3 +29,9 @@ for (const [k, v] of Object.entries(de)) {
   assert.ok(!/[–—;]/.test(v), `Gedankenstrich oder Semikolon in ${k}`);
 }
 console.log('OK   Übersetzungen: gleiche Schlüssel, alle benutzten vorhanden, keine Strich-Zeichen');
+
+// Android: dvh ist manchmal zu groß, die untere Leiste wäre dann abgeschnitten
+const css = fs.readFileSync(path.join(app, 'style.css'), 'utf8');
+const appRule = css.match(/^\.app \{[^}]*\}/m)?.[0] ?? '';
+assert.ok(appRule && !/\d+[sdl]?vh/.test(appRule), `.app hängt an vh: ${appRule}`);
+console.log('OK   Höhe der App folgt dem sichtbaren Bereich, nicht vh');

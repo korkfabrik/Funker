@@ -52,6 +52,7 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
   assert.equal((await page.textContent('#sendBtn')).trim(), 'Senden');
   assert.ok(await page.locator('#sendBtn').isDisabled());
   assert.equal(await page.evaluate(() => getComputedStyle(document.body).overflow), 'hidden', 'Seite scrollt nicht');
+  assert.ok(await page.evaluate(() => document.querySelector('.dock').getBoundingClientRect().bottom <= innerHeight + 0.5), 'untere Leiste ganz sichtbar');
   assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById('notes')).overflowY), 'auto', 'Liste scrollt');
   assert.equal(await page.evaluate(() => document.querySelector('.top .logo').tagName), 'svg', 'Logo als SVG');
   assert.ok(await page.evaluate(() => document.querySelector('.top .logo').getBoundingClientRect().top >= 30), 'Kopfzeile unter der Kante der Statusleiste');
