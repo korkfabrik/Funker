@@ -12,7 +12,10 @@
   }
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-html, body { height: 100%; margin: 0; }
+/* Die Seite selbst scrollt und federt nicht. Nur die Liste scrollt. */
+html, body { height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; }
+body { position: fixed; inset: 0; }
+.top, .dock { -webkit-user-select: none; user-select: none; touch-action: manipulation; }
 body {
   background: var(--bg); color: var(--text); overscroll-behavior: none;
   font: 16px/1.4 -apple-system, system-ui, "Segoe UI", Roboto, sans-serif;
@@ -24,14 +27,14 @@ button:focus-visible, select:focus-visible, textarea:focus-visible, input:focus-
 
 .top { display: flex; align-items: center; gap: 10px; padding: max(10px, env(safe-area-inset-top)) 16px 6px; }
 .top h1 { margin: 0; font-size: 22px; flex: 1; display: flex; align-items: center; gap: 10px; }
-.logo { width: 32px; height: 32px; border-radius: 8px; flex: none; }
+.logo { width: 32px; height: 32px; flex: none; display: block; }
 .status { font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
 .status::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
 .status.online::before { background: var(--ok); }
 .status.offline::before { background: var(--warn); }
 .icon-btn { width: 44px; height: 44px; border: 0; background: transparent; border-radius: var(--radius); display: grid; place-items: center; font-size: 26px; color: var(--text); }
 
-.notes { flex: 1; overflow-y: auto; padding: 4px 16px 16px; -webkit-overflow-scrolling: touch; }
+.notes { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 16px 16px; -webkit-overflow-scrolling: touch; }
 .empty { color: var(--muted); text-align: center; margin: 40px 16px; }
 .hint-top { color: var(--muted); font-size: 14px; margin: 4px 0 8px; }
 .day { font-size: 14px; color: var(--muted); margin: 14px 0 4px; font-weight: 600; }

@@ -51,6 +51,9 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
   assert.match(await page.textContent('#notes'), /Noch keine Notizen/);
   assert.equal((await page.textContent('#sendBtn')).trim(), 'Senden');
   assert.ok(await page.locator('#sendBtn').isDisabled());
+  assert.equal(await page.evaluate(() => getComputedStyle(document.body).overflow), 'hidden', 'Seite scrollt nicht');
+  assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById('notes')).overflowY), 'auto', 'Liste scrollt');
+  assert.equal(await page.evaluate(() => document.querySelector('.top .logo').tagName), 'svg', 'Logo als SVG');
   ok('Start: verbunden, Mikrofon offen, leere Liste, Senden gesperrt');
 
   await holdFor(page, 2500);
