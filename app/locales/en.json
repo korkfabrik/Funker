@@ -27,6 +27,8 @@
   "send.confirm_other": "Send {n} notes to {to}?",
   "send.go": "Send",
   "send.wait": "Some notes are still being converted. Please wait a moment.",
+  "send.failedLeft_one": "1 note could not be converted and stays here.",
+  "send.failedLeft_other": "{n} notes could not be converted and stay here.",
   "send.failed": "Sending failed: {msg}",
   "send.ok_one": "1 note sent",
   "send.ok_other": "{n} notes sent",

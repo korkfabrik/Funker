@@ -52,4 +52,32 @@ assert.equal(mail.count, 2);
 assert.equal(mail.title, 'Sprachnotizen (2)');
 assert.equal(mail.message, '1970-01-01 00:16 (0:38)\nErste Notiz\n\n1970-01-01 00:33 (1:52)\nZweite Notiz\n\nGesendet von Funker · 2 Notizen · 2:30 Min.');
 console.log('OK   Mail: älteste zuerst, Leeres übersprungen, Fußzeile mit Summe');
+// Archiv: 30 Tage ab dem Senden, nicht ab der Aufnahme
+{
+  const { markSent, decode: dec, isExpired: exp, describe: desc } = await import('../app/notes.js');
+  const day = 86400000;
+  const now = Date.parse('2026-12-15T12:00:00');
+  const rec = now - 40 * day;
+  const raw = { uid: 'x', description: desc({ text: 'Alt', duration: 5 }), due: '2026-11-05 12:00:00', status: 'needs_action' };
+  const sent = markSent(dec(raw), now - day);
+  const note = dec({ ...raw, description: sent.description, status: sent.status });
+  assert.equal(note.text, 'Alt');
+  assert.equal(note.duration, 5);
+  assert.equal(note.sentAt, now - day);
+  assert.equal(exp(note, now), false, 'gestern gesendet, vor 40 Tagen aufgenommen: bleibt');
+  assert.equal(exp(note, now + 30 * day), true);
+  assert.equal(exp({ sent: true, startedAt: rec, sentAt: null }, now), true, 'ohne Sendezeit zählt die Aufnahme');
+  console.log('OK   Archiv zählt ab dem Senden');
+}
+
+// Dauer: erst runden, dann teilen
+{
+  globalThis.fetch = async () => ({ json: async () => ({}) });
+  const { formatDuration } = await import('../app/i18n.js');
+  assert.equal(formatDuration(119.7), '2:00');
+  assert.equal(formatDuration(59.5), '1:00');
+  assert.equal(formatDuration(59.4), '0:59');
+  assert.equal(formatDuration(150), '2:30');
+  console.log('OK   Dauer knapp unter einer Minute richtig');
+}
 console.log('Alle Schritte grün');

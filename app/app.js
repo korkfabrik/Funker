@@ -5,16 +5,17 @@ import { Mic } from './mic.js';
 import { LANG, t, formatDateTime, formatDuration, formatTime, formatDay } from './i18n.js';
 import { h, toast, openSheet } from './ui.js';
 import { getSettings, setSettings, isConfigured, loadRemote, saveRemote, onSettings } from './settings.js';
-import { encode, decode, sameNote, isExpired, ARCHIVE_DAYS } from './notes.js';
+import { encode, decode, describe, markSent, sameNote, isExpired, ARCHIVE_DAYS } from './notes.js';
 import { buildMail } from './mail.js';
 import { APP_VERSION } from './version.js';
 import { initUpdate } from './update.js';
 
-// Für Tests lassen sich Grenzen über die Adresse verkürzen: ?maxsec=6&warnsec=4&chunk=1,5
+// Für Tests lassen sich Grenzen über die Adresse verkürzen: ?maxsec=6&warnsec=4&chunk=1,5&backoff=100,100,100,100
 const params = new URLSearchParams(location.search);
 const MAX_SEC = Math.min(600, Number(params.get('maxsec')) || 180);
 const WARN_SEC = Number(params.get('warnsec')) || Math.max(1, MAX_SEC - 30);
 const chunk = params.get('chunk') ? (([a, b]) => ({ minSec: Number(a), forceSec: Number(b) }))(params.get('chunk').split(',')) : {};
+const backoff = params.get('backoff') ? params.get('backoff').split(',').map(Number) : undefined;
 const CANCEL_PX = 60;
 const SNAPSHOT_KEY = 'funker.snapshot';
 const DONE_KEY = 'funker.done';
@@ -24,7 +25,9 @@ const ha = new HA();
 const mic = new Mic();
 
 const S = {
-  raw: readSnapshot(), // Einträge der Liste aus HA (roh)
+  raw: readSnapshot(), // Einträge der Liste aus HA (roh), mit gesendeten schon als erledigt
+  reported: null, // was HA zuletzt gemeldet hat, ohne eigene Änderungen. null bis zur ersten Meldung nach dem Verbinden
+  finishing: false,
   optimistic: [], // gerade angelegt, HA hat es noch nicht gemeldet
   hidden: new Set(), // gelöscht, HA hat es noch nicht bestätigt
   entities: [],
@@ -61,10 +64,12 @@ function haNotes() {
 }
 // Wartende Notizen, die HA schon kennt, zeigt nur die echte Karte
 const pendingList = () => pipeline.list().filter((p) => !haNotes().some((n) => sameNote(n, p)));
+const failedCount = () => pipeline.list().filter((n) => n.status === 'error').length;
 const openNotes = () => haNotes().filter((n) => !n.sent);
 
 const pipeline = new Pipeline({
   chunk,
+  backoff,
   canWork: () => Boolean(ha.online && getSettings().stt && getSettings().list),
   transcribe: (wav) => ha.transcribe(getSettings().stt, sttLang(), wav),
   save: saveNote,
@@ -87,7 +92,8 @@ async function subscribeList(force = false) {
   if (!force && S.raw.length && readSnapshot().length === 0) S.raw = [];
   try {
     S.unsub = await ha.subscribeItems(list, (items) => {
-      S.raw = items;
+      S.reported = items;
+      S.raw = applyDone(items);
       writeSnapshot();
       cleanupOld();
       finishPendingDone();
@@ -116,18 +122,47 @@ const mailFormat = {
   formatDuration,
 };
 
+// Gesendet, aber in HA noch nicht abgehakt: [{ uid, at }], at = Sendezeitpunkt
 function readDone() {
-  try { return JSON.parse(localStorage.getItem(DONE_KEY)) ?? []; } catch { return []; }
+  try {
+    const list = JSON.parse(localStorage.getItem(DONE_KEY)) ?? [];
+    return list.map((d) => (typeof d === 'string' ? { uid: d, at: Date.now() } : d));
+  } catch { return []; }
 }
-const writeDone = (uids) => { try { localStorage.setItem(DONE_KEY, JSON.stringify(uids)); } catch { /* Speicher voll */ } };
+const writeDone = (done) => { try { localStorage.setItem(DONE_KEY, JSON.stringify(done)); } catch { /* Speicher voll */ } };
 
-// Die Mail ist raus, aber das Abhaken in HA hat nicht geklappt: beim nächsten Mal nachholen, damit nichts doppelt rausgeht
+// Gesendete Einträge sofort als erledigt zeigen, auch wenn HA sie noch offen meldet
+function applyDone(items) {
+  const done = readDone();
+  return items.map((r) => {
+    const d = r.status !== 'completed' && done.find((x) => x.uid === r.uid);
+    return d ? { ...r, status: 'completed', description: markSent(decode(r), d.at).description } : r;
+  });
+}
+
+async function markDone(entries) {
+  const results = await Promise.allSettled(entries.map(({ note, at }) => ha.todo('update_item', getSettings().list, markSent(note, at))));
+  return entries.filter((_, i) => results[i].status === 'rejected');
+}
+
+// Die Mail ist raus, aber das Abhaken in HA hat nicht geklappt: beim nächsten Mal nachholen, damit nichts doppelt rausgeht.
+// Maßgeblich ist nur, was HA selbst meldet. Ein Eintrag fällt erst aus der Merkliste, wenn HA ihn erledigt meldet oder er weg ist.
 async function finishPendingDone() {
-  const todo = readDone().filter((uid) => S.raw.some((r) => r.uid === uid && r.status !== 'completed'));
-  if (!todo.length) { if (readDone().length) writeDone([]); return; }
+  if (!S.reported || S.finishing) return;
+  const done = readDone();
+  if (!done.length) return;
+  const open = done.map((d) => ({ d, r: S.reported.find((r) => r.uid === d.uid) })).filter(({ r }) => r && r.status !== 'completed');
+  if (!open.length) { writeDone([]); return; }
+  if (open.length < done.length) writeDone(open.map(({ d }) => d));
   if (!ha.online) return;
-  const results = await Promise.allSettled(todo.map((uid) => ha.todo('update_item', getSettings().list, { item: uid, status: 'completed' })));
-  writeDone(todo.filter((_, i) => results[i].status === 'rejected'));
+  S.finishing = true;
+  try {
+    const failed = await markDone(open.map(({ d, r }) => ({ note: decode(r), at: d.at, d })));
+    const ok = open.filter(({ d }) => !failed.some((f) => f.d === d)).map(({ d }) => d.uid);
+    writeDone(readDone().filter((d) => !ok.includes(d.uid)));
+  } finally {
+    S.finishing = false;
+  }
 }
 
 function askSend() {
@@ -135,12 +170,13 @@ function askSend() {
   const notes = openNotes().filter((n) => !n.tmp);
   if (!notes.length) return;
   if (!isConfigured()) { openSettings(); return; }
-  if (pipeline.list().length) { toast(t('send.wait')); return; }
+  if (pipeline.busy()) { toast(t('send.wait')); return; }
   if (!ha.online) { toast(t('error.offline')); return; }
   const sheet = openSheet({
     title: t('send.title'),
     content: h('div', { class: 'stack' },
       h('p', {}, t('send.confirm', { n: notes.length, to: entityName(getSettings().notify) })),
+      failedCount() ? h('p', { class: 'muted' }, t('send.failedLeft', { n: failedCount() })) : null,
       h('div', { class: 'btn-row' },
         h('button', { class: 'btn', type: 'button', onclick: () => sheet.close() }, t('common.cancel')),
         h('button', { class: 'btn primary', type: 'button', id: 'confirmSend', onclick: () => { sheet.close(); doSend(notes); } }, t('send.go'))),
@@ -161,15 +197,17 @@ async function doSend(notes) {
     return;
   }
   // Mail ist raus. Jetzt als gesendet markieren und vorher merken, falls die App dabei endet.
+  const at = Date.now();
   const uids = notes.map((n) => n.uid);
-  writeDone([...new Set([...readDone(), ...uids])]);
-  S.raw = S.raw.map((r) => (uids.includes(r.uid) ? { ...r, status: 'completed' } : r));
+  writeDone([...readDone().filter((d) => !uids.includes(d.uid)), ...uids.map((uid) => ({ uid, at }))]);
+  S.raw = applyDone(S.raw);
   S.sending = false;
   render();
   toast(t('send.ok', { n: mail.count }));
-  const results = await Promise.allSettled(uids.map((uid) => ha.todo('update_item', getSettings().list, { item: uid, status: 'completed' })));
-  writeDone(readDone().filter((uid) => !uids.includes(uid) || results[uids.indexOf(uid)].status === 'rejected'));
-  if (results.some((r) => r.status === 'rejected')) toast(t('send.markFailed'), { ms: 8000 });
+  const failed = await markDone(notes.map((note) => ({ note, at })));
+  const ok = uids.filter((uid) => !failed.some((f) => f.note.uid === uid));
+  writeDone(readDone().filter((d) => !ok.includes(d.uid)));
+  if (failed.length) toast(t('send.markFailed'), { ms: 8000 });
 }
 
 /* ---------- Karten ---------- */
@@ -269,7 +307,7 @@ function renderNotes() {
 
 function renderDock() {
   const open = openNotes().filter((n) => !n.tmp).length;
-  const pending = pendingList().length;
+  const pending = pendingList().filter((n) => n.status !== 'error').length;
   const send = $('sendBtn');
   send.textContent = S.sending ? t('send.sending') : t('send.button', { n: open });
   send.disabled = S.sending || open === 0;
@@ -327,6 +365,7 @@ function openPending(n) {
 async function saveEdit(n, text) {
   if (!text) { removeNote(n); return; }
   const enc = encode({ startedAt: n.startedAt, duration: n.duration, text });
+  enc.description = describe({ text, duration: n.duration, sentAt: n.sentAt });
   const prev = S.raw;
   S.raw = S.raw.map((r) => (r.uid === n.uid ? { ...r, summary: enc.item, description: enc.description } : r));
   render();
@@ -397,7 +436,7 @@ function startRecording(e) {
   clearInterval(tick);
   tick = setInterval(() => {
     const sec = (Date.now() - recStart) / 1000;
-    $('holdTime').textContent = sec >= WARN_SEC ? t('hold.left', { s: Math.max(0, Math.ceil(MAX_SEC - sec)) }) : formatDuration(sec);
+    $('holdTime').textContent = sec >= WARN_SEC ? t('hold.left', { s: Math.max(0, Math.ceil(MAX_SEC - sec)) }) : formatDuration(Math.floor(sec));
     hold.classList.toggle('warn', sec >= WARN_SEC);
     if (sec >= MAX_SEC) stopRecording('max');
   }, 200);
@@ -563,6 +602,8 @@ async function onOnline() {
 }
 
 $('settingsBtn').addEventListener('click', () => openSettings());
+$('settingsBtn').setAttribute('aria-label', t('settings.title'));
+document.documentElement.lang = LANG;
 $('sendBtn').addEventListener('click', askSend);
 $('archiveBtn').addEventListener('click', () => { S.view = S.view === 'archive' ? 'main' : 'archive'; $('notes').scrollTop = 0; render(); });
 onSettings(() => render());
@@ -573,7 +614,12 @@ async function start() {
   await pipeline.init();
   autoOpenMic();
   render();
-  ha.onStatus(() => { render(); if (ha.status === 'online') onOnline(); });
+  ha.onStatus(() => {
+    // Nach dem Verbinden gilt erst wieder, was HA neu meldet
+    if (ha.status !== 'online') S.reported = null;
+    render();
+    if (ha.status === 'online') onOnline();
+  });
   try {
     await ha.connect();
   } catch (err) {

@@ -146,4 +146,18 @@ const small = chunkRun([['talk', 4], ['pause', 0.6], ['talk', 4], ['pause', 0.6]
 assert.ok(small.out.length >= 2);
 assert.deepEqual(concat(small.out), small.pcm);
 console.log(`OK   Eigene Grenzen 1 bis 5 s: ${small.out.length} Stücke`);
+// Weniger als 16 kHz: hochrechnen, Länge und Ton bleiben
+{
+  const sine = (rate, sec) => Float32Array.from({ length: rate * sec }, (_, i) => Math.sin((2 * Math.PI * 200 * i) / rate));
+  const rs = createResampler(8000, RATE);
+  const input = sine(8000, 1);
+  const out = concat([rs.push(input.subarray(0, 3000)), rs.push(input.subarray(3000))]);
+  assert.ok(Math.abs(out.length - RATE) <= 2, `Länge ${out.length}`);
+  const ref = sine(RATE, 1);
+  let err = 0;
+  for (let i = 0; i < out.length - 2; i++) err = Math.max(err, Math.abs(out[i] - ref[i]));
+  assert.ok(err < 0.05, `Abweichung ${err}`);
+  assert.ok(Math.abs(resample(input, 8000, RATE).length - RATE) <= 2);
+  console.log('OK   8 kHz wird auf 16 kHz hochgerechnet');
+}
 console.log('Alle Schritte grün');

@@ -1,8 +1,9 @@
 // Notizen in einer To-do-Liste von Home Assistant.
-// Titel: Datum, Uhrzeit und erste Worte. Beschreibung: der Text und als letzte Zeile die Dauer. Fälligkeit: Aufnahmezeitpunkt.
+// Titel: Datum, Uhrzeit und erste Worte. Beschreibung: der Text und als letzte Zeile die Dauer,
+// nach dem Senden auch der Sendezeitpunkt. Fälligkeit: Aufnahmezeitpunkt.
 // Offen = noch nicht gesendet, erledigt = Archiv.
 export const ARCHIVE_DAYS = 30;
-const TRAILER = /\n\n🎙 (\d+)s$/;
+const TRAILER = /\n\n🎙 (\d+)s(?: · ✉ (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d))?$/;
 
 const pad = (n) => String(n).padStart(2, '0');
 
@@ -28,13 +29,21 @@ export function title(startedAt, text) {
   return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}. ${pad(d.getHours())}:${pad(d.getMinutes())} · ${head}`;
 }
 
+export function describe({ text, duration, sentAt = null }) {
+  const sent = sentAt ? ` · ✉ ${dueString(sentAt)}` : '';
+  return `${text}\n\n🎙 ${Math.max(1, Math.round(duration))}s${sent}`;
+}
+
 export function encode({ startedAt, duration, text }) {
   return {
     item: title(startedAt, text),
-    description: `${text}\n\n🎙 ${Math.max(1, Math.round(duration))}s`,
+    description: describe({ text, duration }),
     due_datetime: dueString(startedAt),
   };
 }
+
+// Daten für todo.update_item, um eine gesendete Notiz abzuhaken und den Sendezeitpunkt festzuhalten
+export const markSent = (note, sentAt) => ({ item: note.uid, status: 'completed', description: describe({ ...note, sentAt }) });
 
 export function decode(raw) {
   const description = raw.description ?? '';
@@ -44,6 +53,7 @@ export function decode(raw) {
     text: m ? description.slice(0, m.index) : description,
     duration: m ? Number(m[1]) : 0,
     startedAt: parseDue(raw.due) ?? 0,
+    sentAt: m?.[2] ? parseDue(m[2]) : null,
     sent: raw.status === 'completed',
   };
 }
@@ -53,6 +63,8 @@ export const byTime = (a, b) => a.startedAt - b.startedAt;
 // Lokale Notiz (noch nicht in HA) und HA-Eintrag gelten als dieselbe Notiz, wenn der Aufnahmezeitpunkt auf die Sekunde stimmt
 export const sameNote = (a, b) => sec(a.startedAt) === sec(b.startedAt);
 
+// Die 30 Tage zählen ab dem Senden. Ohne Sendezeitpunkt ab der Aufnahme.
 export function isExpired(note, now = Date.now(), days = ARCHIVE_DAYS) {
-  return note.sent && note.startedAt > 0 && note.startedAt < now - days * 86400000;
+  const from = note.sentAt ?? note.startedAt;
+  return note.sent && from > 0 && from < now - days * 86400000;
 }

@@ -187,5 +187,76 @@ function feed(session, plan, rate = 48000) {
   assert.equal(p.list().length, 0);
   console.log('OK   Stücke vor dem Ende fertig: Notiz wird trotzdem abgeschlossen');
 }
+// 10. Verworfen oder abgebrochen, während ein Stück umgewandelt wird: die Notiz kommt nicht zurück
+for (const how of ['discard', 'cancel']) {
+  const { store } = await import('../app/db.js');
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  let started = 0;
+  const { p, log } = make({ chunk: { minSec: 1, forceSec: 3 }, transcribe: async () => { started++; await gate; return 'Text'; } });
+  const s = p.startSession(Date.now(), 48000);
+  feed(s, [['talk', 2.5], ['pause', 0.6], ['talk', 2.5]]);
+  await until(() => started >= 1);
+  let id;
+  if (how === 'discard') { id = await s.end(); await p.discard(id); } else { id = s.note.id; await s.cancel(); }
+  release();
+  await wait(100);
+  const left = (await store.allNotes()).filter((n) => n.id === id);
+  assert.equal(left.length, 0, `${how}: Notiz liegt wieder im Speicher`);
+  assert.equal(log.saved.length, 0);
+  assert.equal(p.list().length, 0);
+}
+console.log('OK   Verwerfen und Abbrechen während der Umwandlung: nichts kommt zurück');
+
+// 11. Der Text eines Stücks ist gespeichert, bevor sein Audio gelöscht wird
+{
+  const { store } = await import('../app/db.js');
+  const orig = store.delAudio;
+  const problems = [];
+  store.delAudio = async (id, idx) => {
+    const note = (await store.allNotes()).find((n) => n.id === id);
+    if (note && !(idx in note.texts)) problems.push(`${id}:${idx}`);
+    return orig.call(store, id, idx);
+  };
+  try {
+    const { p, log } = make({ chunk: { minSec: 1, forceSec: 3 } });
+    const s = p.startSession(Date.now(), 48000);
+    feed(s, [['talk', 2.5], ['pause', 0.6], ['talk', 2.5], ['pause', 0.6], ['talk', 2]]);
+    await s.end();
+    await until(() => log.saved.length === 1);
+    assert.deepEqual(problems, []);
+  } finally {
+    store.delAudio = orig;
+  }
+  console.log('OK   Text gesichert, bevor das Audio gelöscht wird');
+}
+
+// 12. Speichern scheitert dauernd: Wiederholung mit Pause, auch wenn ständig angestoßen wird
+{
+  let calls = 0;
+  const { p } = make({ backoff: [200, 400, 800, 1600], save: async () => { calls++; throw new Error('weg'); } });
+  const s = p.startSession(Date.now(), 48000);
+  feed(s, [['talk', 1.5]]);
+  await s.end();
+  await until(() => calls === 1);
+  for (let i = 0; i < 20; i++) { p.kick(); await wait(5); }
+  assert.equal(calls, 1, `Speichern ${calls} mal statt 1 mal in 100 ms`);
+  await until(() => calls === 2, 1000);
+  console.log('OK   Speichern wiederholt mit Pause, nicht bei jedem Anstoß');
+}
+
+// 13. Eine Notiz mit Fehler zählt nicht als "wird noch umgewandelt"
+{
+  const { p, state } = make({ backoff: [1, 1, 1, 1] });
+  state.fail = 99;
+  const s = p.startSession(Date.now(), 48000);
+  feed(s, [['talk', 1.5]]);
+  await s.end();
+  await until(() => p.list()[0]?.status === 'error');
+  assert.equal(p.busy(), 0);
+  assert.equal(p.list().length, 1);
+  await p.discard(p.list()[0].id);
+  console.log('OK   Notiz mit Fehler sperrt das Senden nicht');
+}
 console.log('Alle Schritte grün');
 process.exit(0);

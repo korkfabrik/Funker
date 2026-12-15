@@ -13,6 +13,7 @@ export function concat(list) {
 
 export function resample(input, from, to) {
   if (from === to) return input;
+  if (from < to) return createResampler(from, to).push(input);
   const ratio = from / to;
   const out = new Float32Array(Math.floor(input.length / ratio));
   for (let i = 0; i < out.length; i++) {
@@ -126,6 +127,24 @@ export function splitFixed(pcm, sec) {
 // Rechnet laufend von der Abtastrate des Geräts auf 16 kHz um (Mittelwert über die Eingangswerte je Ausgangswert).
 export function createResampler(from, to = RATE) {
   const step = from / to;
+  // Weniger als 16 kHz (manche Bluetooth-Headsets): zwischen zwei Werten gerade verbinden
+  if (step < 1) {
+    let last = null;
+    let p = 0;
+    return {
+      push(input) {
+        const out = [];
+        for (let i = 0; i < input.length; i++) {
+          const x = input[i];
+          if (last === null) { out.push(x); last = x; p = step; continue; }
+          while (p <= 1) { out.push(last + (x - last) * p); p += step; }
+          p -= 1;
+          last = x;
+        }
+        return Float32Array.from(out);
+      },
+    };
+  }
   let acc = 0;
   let count = 0;
   let pos = 0;

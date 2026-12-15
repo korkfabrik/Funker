@@ -110,6 +110,7 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
   assert.match(lines[1], /\nErkannt \d\.\d Sekunden\.$/);
   assert.match(lines[2], /^Gesendet von Funker · 2 Notizen · 0:0\d Min\.$/);
   await page.waitForFunction(async () => (await (await fetch('/__mock/items')).json()).every((i) => i.status === 'completed'));
+  for (const i of await mock('items')) assert.match(i.description, /\n\n🎙 \d+s · ✉ \d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/, 'Sendezeit im Eintrag');
   assert.equal((await page.textContent('#sendBtn')).trim(), 'Senden (0)');
   assert.equal((await page.textContent('#archiveBtn')).trim(), 'Gesendet (2)');
   ok('Senden: Rückfrage, eine Mail, älteste zuerst, Fußzeile, Einträge erledigt');
@@ -228,9 +229,55 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
   await page.waitForSelector('#hold.idle');
   assert.match(await page.textContent('#holdLabel'), /Hold and speak/);
   assert.equal((await page.textContent('#sendBtn')).trim(), 'Send (0)');
-  assert.equal(await page.evaluate(() => document.documentElement.lang), 'de');
+  assert.equal(await page.evaluate(() => document.documentElement.lang), 'en');
+  assert.equal(await page.getAttribute('#settingsBtn', 'aria-label'), 'Settings');
   await context.close();
-  ok('Englisches Gerät: englische Texte');
+  ok('Englisches Gerät: englische Texte, auch Sprache der Seite und Vorlesetext');
+
+  // 13. Mail raus, Abhaken scheitert, Verbindung bricht ab: nach dem Wiederverbinden wird abgehakt, nichts doppelt
+  await mock('reset');
+  const due = (min) => { const d = new Date(Date.now() - min * 60000); const p2 = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}:00`; };
+  for (const [m, text] of [[10, 'Erste'], [5, 'Zweite']]) {
+    await fetch(`${BASE}/__mock/add-item?summary=${encodeURIComponent(text)}&due=${encodeURIComponent(due(m))}&description=${encodeURIComponent(`${text}\n\n🎙 4s`)}`);
+  }
+  ({ page, context } = await open());
+  await ready(page);
+  await page.waitForFunction(() => document.getElementById('sendBtn').textContent.trim() === 'Senden (2)');
+  await fetch(`${BASE}/__mock/fail-service?service=update_item&n=2`);
+  await page.click('#sendBtn');
+  await page.click('#confirmSend');
+  await page.waitForFunction(() => document.getElementById('toast').textContent.includes('beim nächsten Verbinden'));
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('funker.done')).length), 2);
+  assert.equal((await page.textContent('#sendBtn')).trim(), 'Senden (0)');
+  await fetch(`${BASE}/__mock/drop?ms=800`);
+  await page.waitForSelector('#status.offline, #status.connecting');
+  await page.waitForSelector('#status.online', { timeout: 15000 });
+  await page.waitForFunction(async () => (await (await fetch('/__mock/items')).json()).every((i) => i.status === 'completed'), null, { timeout: 10000 });
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('funker.done') ?? '[]').length === 0);
+  assert.equal((await page.textContent('#sendBtn')).trim(), 'Senden (0)');
+  for (const i of await mock('items')) assert.match(i.description, / · ✉ \d{4}-/);
+  assert.equal((await mock('calls')).filter((c) => c.domain === 'notify').length, 1);
+  await context.close();
+  ok('Abhaken scheitert und Verbindung bricht ab: später abgehakt, Notizen bleiben gesendet');
+
+  // 14. Eine Notiz scheitert dauerhaft: die anderen lassen sich trotzdem senden
+  await mock('reset');
+  await fetch(`${BASE}/__mock/add-item?summary=Fertig&due=${encodeURIComponent(due(3))}&description=${encodeURIComponent('Fertig\n\n🎙 4s')}`);
+  await fetch(`${BASE}/__mock/stt-fail?n=99`);
+  ({ page, context } = await open('?backoff=100,100,100,100'));
+  await ready(page);
+  await holdFor(page, 1800);
+  await page.waitForSelector('#notes .card.pending.error', { timeout: 15000 });
+  assert.equal(await page.isVisible('#hint'), false, 'kein Hinweis "wird noch umgewandelt"');
+  await page.click('#sendBtn');
+  await page.waitForSelector('#confirmSend');
+  assert.match(await page.textContent('.sheet'), /1 Notiz an .* senden\?/);
+  assert.match(await page.textContent('.sheet'), /1 Notiz konnte nicht umgewandelt werden und bleibt hier\./);
+  await page.click('#confirmSend');
+  await page.waitForFunction(() => document.getElementById('toast').textContent.includes('1 Notiz gesendet'));
+  assert.equal(await cards(page).count(), 1, 'die gescheiterte Karte bleibt');
+  await context.close();
+  ok('Gescheiterte Notiz sperrt das Senden nicht und bleibt stehen');
 
   assert.deepEqual(errors, []);
   await browser.close();

@@ -18,4 +18,7 @@ const timeFmt = new Intl.DateTimeFormat(LOCALE, { hour: '2-digit', minute: '2-di
 export const formatDateTime = (ms) => dateFmt.format(ms);
 export const formatDay = (ms) => dayFmt.format(ms);
 export const formatTime = (ms) => timeFmt.format(ms);
-export const formatDuration = (sec) => `${Math.floor(sec / 60)}:${String(Math.round(sec % 60) % 60).padStart(2, '0')}`;
+export const formatDuration = (sec) => {
+  const s = Math.round(sec);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};

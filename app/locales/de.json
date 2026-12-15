@@ -27,6 +27,8 @@
   "send.confirm_other": "{n} Notizen an {to} senden?",
   "send.go": "Senden",
   "send.wait": "Es werden noch Notizen umgewandelt. Bitte kurz warten.",
+  "send.failedLeft_one": "1 Notiz konnte nicht umgewandelt werden und bleibt hier.",
+  "send.failedLeft_other": "{n} Notizen konnten nicht umgewandelt werden und bleiben hier.",
   "send.failed": "Senden fehlgeschlagen: {msg}",
   "send.ok_one": "1 Notiz gesendet",
   "send.ok_other": "{n} Notizen gesendet",

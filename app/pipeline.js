@@ -18,7 +18,9 @@ export class Pipeline extends EventTarget {
   #saving = new Set();
   #retry = new Map();
   #completing = new Set();
+  #saveRetry = new Map();
   #timer = null;
+  #timerAt = 0;
   #opts;
 
   // transcribe(wavBlob) liefert den Text oder wirft. save(note) legt die Notiz in HA ab oder wirft.
@@ -52,6 +54,11 @@ export class Pipeline extends EventTarget {
   }
 
 
+  // Notizen, die noch in Arbeit sind (ohne Fehler)
+  busy() {
+    return [...this.#notes.values()].filter((n) => n.state !== 'recording' && !n.error).length;
+  }
+
   startSession(startedAt, sampleRate) {
     return new Session(this, startedAt, sampleRate, this.#opts.chunk);
   }
@@ -70,6 +77,7 @@ export class Pipeline extends EventTarget {
     const note = this.#notes.get(id);
     if (!note) return;
     note.error = false;
+    this.#saveRetry.delete(id);
     for (const key of [...this.#retry.keys()]) if (key.startsWith(`${id}:`)) this.#retry.delete(key);
     store.putNote(note);
     this.#changed();
@@ -80,6 +88,7 @@ export class Pipeline extends EventTarget {
     const note = this.#notes.get(id);
     if (!note) return;
     this.#notes.delete(id);
+    this.#saveRetry.delete(id);
     for (let i = 0; i < note.chunks; i++) await store.delAudio(id, i);
     await store.delNote(id);
     this.#changed();
@@ -87,13 +96,29 @@ export class Pipeline extends EventTarget {
 
   #changed() { this.dispatchEvent(new Event('change')); }
 
+  // Nach Abbrechen oder Verwerfen ist die Notiz nicht mehr in der Liste. Was danach noch fertig wird, zählt nicht mehr.
+  #alive(note) { return this.#notes.get(note.id) === note; }
+
+  // Notiz ins Gerät schreiben, aber nur, solange sie nicht verworfen ist
+  async #persist(note) {
+    if (!this.#alive(note)) return false;
+    await store.putNote(note);
+    if (this.#alive(note)) return true;
+    await store.delNote(note.id);
+    return false;
+  }
+
   kick() {
     queueMicrotask(() => this.#pump());
   }
 
+  // Einen Weckruf planen. Ein früherer, schon geplanter bleibt stehen.
   #later(ms) {
+    const at = Date.now() + ms;
+    if (this.#timer && this.#timerAt <= at) return;
     clearTimeout(this.#timer);
-    this.#timer = setTimeout(() => this.kick(), ms);
+    this.#timerAt = at;
+    this.#timer = setTimeout(() => { this.#timer = null; this.kick(); }, ms);
   }
 
   #pump() {
@@ -102,7 +127,11 @@ export class Pipeline extends EventTarget {
     let wake = Infinity;
     const notes = [...this.#notes.values()].sort((a, b) => a.startedAt - b.startedAt);
     for (const note of notes) {
-      if (note.state === 'saving') { this.#trySave(note); continue; }
+      if (note.state === 'saving') {
+        const wait = (this.#saveRetry.get(note.id)?.next ?? 0) - now;
+        if (wait > 0) wake = Math.min(wake, wait); else this.#trySave(note);
+        continue;
+      }
       // Alle Stücke waren schon fertig, bevor die Aufnahme zu Ende war: jetzt abschließen
       if (note.state === 'transcribing' && !note.error && this.#allTexts(note) && !this.#completing.has(note.id)) {
         this.#complete(note).then(() => { this.#changed(); this.kick(); });
@@ -126,8 +155,11 @@ export class Pipeline extends EventTarget {
     try {
       const pcm = await store.getAudio(note.id, idx);
       const text = pcm ? await this.#opts.transcribe(wavFromInt16(new Int16Array(pcm))) : '';
+      if (!this.#alive(note)) return;
       note.texts[idx] = text;
       this.#retry.delete(key);
+      // Erst den Text sichern, dann das Audio löschen. So geht beim Beenden der App nichts verloren.
+      if (!(await this.#persist(note))) return;
       await store.delAudio(note.id, idx);
       await this.#complete(note);
     } catch (err) {
@@ -136,7 +168,7 @@ export class Pipeline extends EventTarget {
       const steps = this.#opts.backoff;
       r.next = Date.now() + steps[Math.min(r.n, steps.length) - 1];
       this.#retry.set(key, r);
-      if (r.n >= MAX_ATTEMPTS) { note.error = true; await store.putNote(note); }
+      if (r.n >= MAX_ATTEMPTS) { note.error = true; await this.#persist(note); }
       console.warn('Umwandlung fehlgeschlagen', key, err);
     } finally {
       this.#inflight.delete(key);
@@ -160,6 +192,7 @@ export class Pipeline extends EventTarget {
   }
 
   async #finish(note) {
+    if (!this.#alive(note)) return;
     if (note.state === 'transcribing' && this.#allTexts(note)) {
       const text = Array.from({ length: note.chunks }, (_, i) => note.texts[i]).filter(Boolean).join(' ').trim();
       if (!text) {
@@ -171,7 +204,7 @@ export class Pipeline extends EventTarget {
       note.text = text;
       note.state = 'saving';
     }
-    await store.putNote(note);
+    await this.#persist(note);
   }
 
   async #trySave(note) {
@@ -179,12 +212,19 @@ export class Pipeline extends EventTarget {
     this.#saving.add(note.id);
     try {
       await this.#opts.save({ ...note });
+      this.#saveRetry.delete(note.id);
       this.#notes.delete(note.id);
       await store.delNote(note.id);
       this.dispatchEvent(new CustomEvent('saved', { detail: { ...note } }));
     } catch (err) {
       console.warn('Speichern fehlgeschlagen', err);
-      this.#later(this.#opts.backoff[1]);
+      const r = this.#saveRetry.get(note.id) ?? { n: 0, next: 0 };
+      r.n++;
+      const steps = this.#opts.backoff;
+      const ms = steps[Math.min(r.n, steps.length) - 1];
+      r.next = Date.now() + ms;
+      this.#saveRetry.set(note.id, r);
+      this.#later(ms);
     } finally {
       this.#saving.delete(note.id);
       this.#changed();

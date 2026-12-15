@@ -11,11 +11,11 @@ const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css
 const STT = 'stt.home_assistant_cloud';
 const MAX_SEC = Number(process.env.MOCK_STT_MAX_SEC || 60); // wie Azure: längere Stücke werden abgeschnitten
 
-let lists, userData, calls, sttCalls, sttFail, sttDelay, failNext, notAdmin, seq, flows, refuseUntil;
+let lists, userData, calls, sttCalls, sttFail, sttDelay, failNext, failService, notAdmin, seq, flows, refuseUntil;
 function reset({ withList = true } = {}) {
   lists = withList ? { 'todo.funker': { name: 'Funker', items: [] } } : {};
   userData = withList ? { funker_settings: { list: 'todo.funker', notify: 'notify.sharkx_work', stt: STT, lang: null } } : {};
-  calls = []; sttCalls = []; sttFail = 0; sttDelay = 0; failNext = false; notAdmin = false; seq = 0; flows = {}; refuseUntil = 0;
+  calls = []; sttCalls = []; sttFail = 0; sttDelay = 0; failNext = false; failService = {}; notAdmin = false; seq = 0; flows = {}; refuseUntil = 0;
 }
 reset();
 
@@ -63,6 +63,7 @@ const server = http.createServer(async (req, res) => {
   if (p === '/__mock/items') return json(res, 200, lists[url.searchParams.get('entity') ?? 'todo.funker']?.items ?? []);
   if (p === '/__mock/stt-fail') { sttFail = Number(url.searchParams.get('n') ?? 1); return json(res, 200, {}); }
   if (p === '/__mock/stt-delay') { sttDelay = Number(url.searchParams.get('ms') ?? 0); return json(res, 200, {}); }
+  if (p === '/__mock/fail-service') { failService[url.searchParams.get('service')] = Number(url.searchParams.get('n') ?? 1); return json(res, 200, {}); }
   if (p === '/__mock/fail-next') { failNext = true; return json(res, 200, {}); }
   if (p === '/__mock/not-admin') { notAdmin = true; return json(res, 200, {}); }
   if (p === '/__mock/add-item') {
@@ -149,6 +150,7 @@ wss.on('connection', (ws) => {
         const entity = [].concat(msg.target?.entity_id ?? [])[0];
         calls.push({ domain: msg.domain, service: msg.service, data: d, entity });
         if (failNext) { failNext = false; return fail('home_assistant_error', 'Speichern nicht möglich'); }
+        if (failService[msg.service] > 0) { failService[msg.service]--; return fail('home_assistant_error', 'Dienst nicht möglich'); }
         if (msg.domain === 'notify' && msg.service === 'send_message') return ok({ context: { id: 'c' } });
         const list = lists[entity];
         if (!list || msg.domain !== 'todo') return fail('not_found', 'unbekannt');
