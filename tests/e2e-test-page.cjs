@@ -23,6 +23,7 @@ const ok = (name) => console.log('OK  ', name);
   assert.ok((await page.textContent('#info')).includes('2026.12.2'));
   assert.equal(await page.inputValue('#stt'), 'stt.home_assistant_cloud');
   await page.waitForFunction(() => document.getElementById('lang').value === 'de-DE');
+  assert.equal(await page.getAttribute('#toApp', 'href'), 'index.html');
   ok('Anmeldung, HA-Version, Cloud-Spracherkennung vorausgewählt, Sprache de-DE');
 
   await page.click('#micOpen');

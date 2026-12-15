@@ -83,13 +83,17 @@ sequence:
         {% else %}Update fehlgeschlagen: {{ (result.stderr or result.stdout) if result is defined else 'keine Antwort' }}{% endif %}
 ```
 
-## Testseite öffnen
+## App öffnen
 
-Solange die eigentliche App noch nicht fertig ist, liegt nur die Testseite in `/config/www/funker`. Auf dem iPhone in Safari öffnen:
+Auf dem iPhone in Safari öffnen:
 
-`https://DEINE-NABU-CASA-ADRESSE/local/funker/test.html`
+`https://DEINE-NABU-CASA-ADRESSE/local/funker/index.html`
 
-Mit deinem HA-Konto anmelden. Dann einmal im Browser testen und einmal über Teilen → "Zum Home-Bildschirm" als App. Ablauf und was geprüft wird: `docs/TESTSEITE.md`.
+Mit deinem HA-Konto anmelden. Dann über Teilen → "Zum Home-Bildschirm" als App ablegen.
+
+Wichtig: Ein Symbol, das von der Testseite angelegt wurde, öffnet immer die Testseite. iOS merkt sich die Adresse beim Anlegen. Dieses Symbol löschen und neu anlegen.
+
+Die Testseite für Mikrofon und Spracherkennung bleibt unter `.../local/funker/test.html` erreichbar. Ablauf: `docs/TESTSEITE.md`.
 
 ## Privates Repository
 

@@ -1,7 +1,7 @@
 // Service Worker: legt die App ins Gerät, damit sie auch ohne Netz startet.
 // Eine neue Version wartet, bis man im Hinweis "Neu laden" tippt. Nur eigene Caches anfassen,
 // unter derselben Adresse läuft das HA-Frontend.
-const CACHE_VERSION = '0.3.0';
+const CACHE_VERSION = '0.3.1';
 const CACHE = `funker-${CACHE_VERSION}`;
 const ASSETS = [
   './',
