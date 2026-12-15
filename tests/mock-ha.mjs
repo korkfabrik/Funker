@@ -62,7 +62,12 @@ const server = http.createServer(async (req, res) => {
   if (p === '/__mock/reset') { reset({ withList: url.searchParams.get('list') !== '0' }); return json(res, 200, {}); }
   if (p === '/__mock/calls') return json(res, 200, calls);
   if (p === '/__mock/stt-calls') return json(res, 200, sttCalls);
-  if (p === '/__mock/items') return json(res, 200, lists[url.searchParams.get('entity') ?? 'todo.funker']?.items ?? []);
+  // Notizen ohne die Sicherung der Einstellungen. Mit all=1 alles.
+  if (p === '/__mock/items') {
+    const items = lists[url.searchParams.get('entity') ?? 'todo.funker']?.items ?? [];
+    return json(res, 200, url.searchParams.get('all') ? items : items.filter((i) => i.summary !== 'Funker Einstellungen'));
+  }
+  if (p === '/__mock/userdata-clear') { userData = {}; return json(res, 200, {}); }
   if (p === '/__mock/stt-fail') { sttFail = Number(url.searchParams.get('n') ?? 1); return json(res, 200, {}); }
   if (p === '/__mock/stt-delay') { sttDelay = Number(url.searchParams.get('ms') ?? 0); return json(res, 200, {}); }
   if (p === '/__mock/fail-service') { failService[url.searchParams.get('service')] = Number(url.searchParams.get('n') ?? 1); return json(res, 200, {}); }
@@ -151,6 +156,9 @@ wss.on('connection', (ws) => {
       case 'frontend/get_user_data': return ok({ value: userData[msg.key] ?? null });
       case 'frontend/set_user_data': userData[msg.key] = msg.value; calls.push({ domain: 'frontend', service: 'set_user_data', data: { key: msg.key, value: msg.value } }); return ok();
       case 'ping': return send(ws, { id: msg.id, type: 'pong' });
+      case 'todo/item/list':
+        if (!lists[msg.entity_id]) return fail('invalid_entity_id', 'x');
+        return ok({ items: lists[msg.entity_id].items });
       case 'todo/item/subscribe':
         if (!lists[msg.entity_id]) return fail('invalid_entity_id', 'x');
         s.itemSubs.set(msg.id, msg.entity_id);

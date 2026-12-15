@@ -409,8 +409,10 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
   await page.click('#settingsBtn');
   await page.waitForSelector('#setNotify0');
   assert.equal(await page.inputValue('#setNotify0'), 'notify.sharkx_work', 'alter Empfänger übernommen');
-  assert.deepEqual(await page.$$eval('.set-section h3', (els) => els.map((e) => e.textContent)), ['Notizen', 'Empfänger', 'Spracherkennung', 'Darstellung', 'Dieses Gerät']);
+  assert.deepEqual(await page.$$eval('.set-section h3', (els) => els.map((e) => e.textContent)), ['Notizen', 'Empfänger', 'Spracherkennung', 'Sicherung', 'Darstellung', 'Dieses Gerät']);
+  assert.equal(await page.isHidden('#setSave'), true, 'ohne Änderung kein Speichern');
   await page.fill('#setNotifyName0', 'Arbeit');
+  assert.equal((await page.textContent('#setSave')).trim(), 'Änderungen speichern');
   await page.selectOption('#setNotify1', 'notify.mobile_app_pixel');
   await page.fill('#setNotifyName1', 'Privat');
   // Abmelden ist rot und fragt nach
@@ -459,6 +461,89 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
   await page.waitForFunction(() => !document.querySelector('#notes .card.pending'));
   await context.close();
   ok('Empfänger: bis zu drei mit Namen, Schnellwahl über Senden, Wahl bleibt. Abmelden und Verwerfen rot mit Rückfrage');
+
+  // 20. Ohne Netz aufnehmen und später senden. Einstellungen als Eintrag in der Liste und als Datei sichern.
+  await mock('reset');
+  ({ page, context } = await open('?backoff=100,100,100,100'));
+  await ready(page);
+  // Sicherung liegt als erledigter Eintrag in der Liste und ist keine Notiz
+  await page.waitForFunction(async () => (await (await fetch('/__mock/items?all=1')).json()).some((i) => i.summary === 'Funker Einstellungen' && i.status === 'completed'), null, { timeout: 10000 });
+  const backupItem = (await mock('items?all=1')).find((i) => i.summary === 'Funker Einstellungen');
+  assert.deepEqual(JSON.parse(backupItem.description).settings.channels, [{ entity: 'notify.sharkx_work', name: '' }]);
+  assert.match(await page.textContent('#notes'), /Noch keine Notizen/);
+  assert.equal(await page.textContent('#archiveCount'), '');
+  // Ohne Verbindung: aufnehmen, Senden planen
+  await fetch(`${BASE}/__mock/drop?ms=5000`);
+  await page.waitForSelector('#status.offline, #status.connecting');
+  await holdFor(page, 1800);
+  await page.waitForSelector('#notes .card.pending.waiting');
+  assert.equal(await page.isDisabled('#sendBtn'), false, 'Senden geht auch ohne Netz');
+  await page.click('#sendBtn');
+  await page.waitForSelector('#confirmOk');
+  assert.match(await page.textContent('.sheet-root.open'), /1 Notiz an SharkX Work senden, sobald sie umgewandelt ist/);
+  await page.click('#confirmOk');
+  await page.waitForFunction(() => document.getElementById('sendLabel').textContent === 'Senden geplant');
+  assert.equal((await mock('calls')).filter((c) => c.domain === 'notify').length, 0);
+  // Nach dem Wiederverbinden: umwandeln, speichern, senden, abhaken
+  await page.waitForFunction(() => document.getElementById('toast').textContent.includes('1 Notiz an SharkX Work gesendet'), null, { timeout: 25000 });
+  const sentMails = (await mock('calls')).filter((c) => c.domain === 'notify');
+  assert.equal(sentMails.length, 1);
+  assert.match(sentMails[0].data.message, /Erkannt/);
+  await page.waitForFunction(async () => (await (await fetch('/__mock/items')).json()).every((i) => i.status === 'completed'));
+  assert.notEqual(await page.textContent('#sendLabel'), 'Senden geplant');
+  // Geplantes Senden lässt sich aufheben
+  await fetch(`${BASE}/__mock/drop?ms=3000`);
+  await page.waitForSelector('#status.offline, #status.connecting');
+  await holdFor(page, 1500);
+  await page.waitForSelector('#notes .card.pending.waiting');
+  await page.click('#sendBtn');
+  await page.click('#confirmOk');
+  await page.waitForFunction(() => document.getElementById('sendLabel').textContent === 'Senden geplant');
+  await page.click('#sendBtn');
+  await page.waitForSelector('#confirmOk');
+  assert.match(await page.textContent('.sheet-root.open'), /Neue Aufnahmen bleiben für später/);
+  await page.click('#confirmOk');
+  await page.waitForFunction(() => document.getElementById('sendLabel').textContent !== 'Senden geplant');
+  await page.waitForSelector('#status.online', { timeout: 15000 });
+  await page.waitForFunction(() => !document.querySelector('#notes .card.pending'), null, { timeout: 15000 });
+  await wait(800);
+  assert.equal((await mock('calls')).filter((c) => c.domain === 'notify').length, 1, 'aufgehoben, also keine zweite Mail');
+  ok('Ohne Netz: aufnehmen, Senden planen, nach dem Verbinden umgewandelt und gesendet. Plan lässt sich aufheben');
+
+  // Sicherung als Datei herunterladen und wieder laden
+  await page.click('#settingsBtn');
+  await page.waitForSelector('#backupDownload');
+  const [download] = await Promise.all([page.waitForEvent('download'), page.click('#backupDownload')]);
+  assert.match(download.suggestedFilename(), /^funker-einstellungen-\d{4}-\d\d-\d\d\.json$/);
+  const fileData = JSON.parse(fs.readFileSync(await download.path(), 'utf8'));
+  assert.equal(fileData.app, 'funker');
+  assert.equal(fileData.settings.list, 'todo.funker');
+  fileData.settings.channels = [{ entity: 'notify.mobile_app_pixel', name: 'Handy' }];
+  await page.setInputFiles('#backupFile', { name: 'sicherung.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(fileData)) });
+  await page.waitForSelector('.sheet-root.open #confirmOk');
+  assert.match(await page.locator('.sheet-root.open').last().textContent(), /ersetzen die jetzigen/);
+  await page.click('#confirmOk');
+  await page.waitForFunction(() => document.getElementById('toast').textContent.includes('Einstellungen übernommen'));
+  const savedNow = (await mock('calls')).filter((c) => c.service === 'set_user_data').at(-1).data.value;
+  assert.deepEqual(savedNow.channels, [{ entity: 'notify.mobile_app_pixel', name: 'Handy' }]);
+  await page.waitForFunction(async () => (await (await fetch('/__mock/items?all=1')).json()).some((i) => i.summary === 'Funker Einstellungen' && i.description.includes('Handy')), null, { timeout: 10000 });
+  // Falsche Datei wird abgelehnt
+  await page.click('#settingsBtn');
+  await page.setInputFiles('#backupFile', { name: 'x.json', mimeType: 'application/json', buffer: Buffer.from('{"foo":1}') });
+  await page.waitForFunction(() => document.getElementById('toast').textContent.includes('keine Sicherung'));
+  await context.close();
+
+  // Einstellungen in HA weg: die App bietet die Sicherung aus der Liste an
+  await fetch(`${BASE}/__mock/userdata-clear`);
+  ({ page, context } = await open());
+  await page.waitForSelector('#confirmOk', { timeout: 15000 });
+  assert.match(await page.textContent('.sheet-root.open'), /In der Liste Funker liegen gesicherte Einstellungen/);
+  await page.click('#confirmOk');
+  await page.waitForFunction(() => document.getElementById('toast').textContent.includes('Einstellungen übernommen'));
+  assert.deepEqual((await mock('calls')).filter((c) => c.service === 'set_user_data').at(-1).data.value.channels, [{ entity: 'notify.mobile_app_pixel', name: 'Handy' }]);
+  assert.equal(await page.locator('#notes .card.setup').count(), 0, 'eingerichtet, kein Hinweis zum Einrichten');
+  await context.close();
+  ok('Sicherung: als erledigter Eintrag in der Liste, als Datei laden und wiederherstellen, Rückfrage beim Wiederherstellen aus der Liste');
 
   assert.deepEqual(errors, []);
   await browser.close();

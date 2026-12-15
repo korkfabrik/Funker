@@ -84,6 +84,12 @@ export class HA {
     return this.conn.subscribeMessage((event) => callback(event.items ?? []), { type: 'todo/item/subscribe', entity_id: entityId });
   }
 
+  // Einträge einer Liste einmal abfragen
+  async listItems(entityId) {
+    const result = await this.conn.sendMessagePromise({ type: 'todo/item/list', entity_id: entityId });
+    return result?.items ?? [];
+  }
+
   todo(service, entityId, data) {
     return callService(this.conn, 'todo', service, data, { entity_id: entityId });
   }

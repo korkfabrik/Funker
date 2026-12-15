@@ -77,3 +77,27 @@ export async function loadRemote(ha) {
 export async function saveRemote(ha) {
   await ha.setUserData(USER_KEY, current);
 }
+
+/* Sicherung: dieselben Einstellungen als JSON, als erledigter Eintrag in der Liste und als Datei zum Herunterladen */
+export const BACKUP_TITLE = 'Funker Einstellungen';
+
+export const isBackupItem = (item) => item?.summary === BACKUP_TITLE && /^\s*\{/.test(item.description ?? '');
+
+export function backupData(s = current) {
+  const { list, channels, stt, lang } = clean(s);
+  return { app: 'funker', saved: new Date().toISOString(), settings: { list, channels, stt, lang } };
+}
+
+// Liefert die Einstellungen aus einer Sicherung oder null, wenn es keine brauchbare ist
+export function parseBackup(text) {
+  try {
+    const data = JSON.parse(text);
+    if (data?.app !== 'funker' || typeof data.settings !== 'object') return null;
+    const s = clean(data.settings);
+    return isConfigured(s) ? s : null;
+  } catch {
+    return null;
+  }
+}
+
+export const sameSettings = (a, b) => JSON.stringify(clean(a)) === JSON.stringify(clean(b));

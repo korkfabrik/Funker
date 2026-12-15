@@ -108,6 +108,7 @@ button:focus-visible, select:focus-visible, textarea:focus-visible, input:focus-
 .btn.round, .btn.pill { min-height: 54px; border-radius: 27px; display: flex; align-items: center; justify-content: center; gap: 8px; }
 .btn.round { flex: 0 0 auto; min-width: 54px; padding: 0 14px; background: transparent; border-width: 1.5px; }
 .btn.pill { font-weight: 700; }
+.btn.pill.later { background: transparent; color: var(--text); border: 2px dashed var(--accent); }
 .btn svg { width: 20px; height: 20px; flex: none; }
 .btn.round .ico-back { display: none; }
 .btn.round.back .ico-back { display: block; }

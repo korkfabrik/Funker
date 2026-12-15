@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "setup": "npm install",
-    "test": "node tests/audio.test.mjs && node tests/pipeline.test.mjs && node tests/notes.test.mjs && node tests/assets.test.mjs && bash tests/run.sh e2e-test-page && bash tests/run.sh e2e-app"
+    "test": "node tests/audio.test.mjs && node tests/pipeline.test.mjs && node tests/notes.test.mjs && node tests/settings.test.mjs && node tests/assets.test.mjs && bash tests/run.sh e2e-test-page && bash tests/run.sh e2e-app"
   },
   "devDependencies": {
     "ws": "8.21.3"

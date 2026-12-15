@@ -4,7 +4,7 @@ import { Pipeline } from './pipeline.js';
 import { Mic } from './mic.js';
 import { LANG, t, formatDateTime, formatDuration, formatTime, formatDay } from './i18n.js';
 import { h, toast, openSheet } from './ui.js';
-import { getSettings, setSettings, isConfigured, loadRemote, saveRemote, onSettings, currentChannel, chooseChannel, MAX_CHANNELS } from './settings.js';
+import { getSettings, setSettings, isConfigured, loadRemote, saveRemote, onSettings, currentChannel, chooseChannel, MAX_CHANNELS, BACKUP_TITLE, isBackupItem, backupData, parseBackup, sameSettings } from './settings.js';
 import { encode, decode, describe, markSent, sameNote, isExpired, ARCHIVE_DAYS } from './notes.js';
 import { buildMail } from './mail.js';
 import { APP_VERSION } from './version.js';
@@ -21,6 +21,7 @@ const backoff = params.get('backoff') ? params.get('backoff').split(',').map(Num
 const CANCEL_PX = 60;
 const SNAPSHOT_KEY = 'funker.snapshot';
 const DONE_KEY = 'funker.done';
+const LATER_KEY = 'funker.sendLater';
 
 const $ = (id) => document.getElementById(id);
 const ha = new HA();
@@ -39,6 +40,8 @@ const S = {
   unsub: null,
   cleaned: false,
   setupShown: false,
+  backup: null, // Sicherung der Einstellungen in der Liste (roher Eintrag)
+  backupBusy: false,
 };
 
 function readSnapshot() {
@@ -113,12 +116,15 @@ async function subscribeList(force = false) {
     S.unsub = await ha.subscribeItems(list, (items) => {
       // Schickt HA genau den Stand, den wir schon kennen, nichts neu zeichnen.
       // Sonst wird eine Zeile, die man gerade wischt, unter dem Finger ersetzt.
-      if (S.reported && JSON.stringify(items) === JSON.stringify(S.reported)) return;
+      S.backup = items.find(isBackupItem) ?? null;
+      items = items.filter((i) => !isBackupItem(i));
+      if (S.reported && JSON.stringify(items) === JSON.stringify(S.reported)) { syncBackup(); return; }
       S.reported = items;
       S.raw = applyDone(items);
       writeSnapshot();
       cleanupOld();
       finishPendingDone();
+      syncBackup();
       render();
     });
   } catch (err) {
@@ -133,6 +139,62 @@ function cleanupOld() {
   S.cleaned = true;
   const old = S.raw.map(decode).filter((n) => isExpired(n));
   if (old.length) ha.todo('remove_item', getSettings().list, { item: old.map((n) => n.uid) }).catch(() => {});
+}
+
+/* ---------- Sicherung der Einstellungen ---------- */
+
+// Die Einstellungen liegen zusätzlich als erledigter Eintrag in der eigenen Liste. Geschrieben wird nur, wenn sie sich unterscheiden.
+async function syncBackup() {
+  const { list } = getSettings();
+  if (S.backupBusy || !ha.online || !list || S.subscribed !== list || !S.reported || !isConfigured()) return;
+  const saved = S.backup ? parseBackup(S.backup.description) : null;
+  if (saved && sameSettings(saved, getSettings()) && S.backup.status === 'completed') return;
+  S.backupBusy = true;
+  const description = JSON.stringify(backupData());
+  try {
+    if (S.backup) {
+      await ha.todo('update_item', list, { item: S.backup.uid, description, status: 'completed' });
+    } else {
+      await ha.todo('add_item', list, { item: BACKUP_TITLE, description });
+      await ha.todo('update_item', list, { item: BACKUP_TITLE, status: 'completed' });
+    }
+  } catch { /* klappt beim nächsten Mal */ } finally {
+    S.backupBusy = false;
+  }
+}
+
+function downloadBackup() {
+  const blob = new Blob([JSON.stringify(backupData(), null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const d = new Date();
+  const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const a = h('a', { href: url, download: `funker-einstellungen-${day}.json` });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
+// Gesicherte Einstellungen übernehmen (aus Datei oder Liste)
+async function applyBackup(settings) {
+  const listChanged = settings.list !== getSettings().list;
+  setSettings(settings);
+  await saveRemote(ha).catch(() => {});
+  if (listChanged) { S.raw = []; S.reported = null; S.cleaned = false; }
+  await subscribeList(true);
+  pipeline.kick();
+  render();
+}
+
+// Neuer Benutzer oder Einstellungen in HA weg: in den Listen nach einer Sicherung suchen
+async function findBackup() {
+  for (const e of entitiesOf('todo')) {
+    const items = await ha.listItems(e.entity_id).catch(() => []);
+    const item = items.find(isBackupItem);
+    const settings = item && parseBackup(item.description);
+    if (settings) return { ...settings, list: e.entity_id };
+  }
+  return null;
 }
 
 /* ---------- Senden ---------- */
@@ -190,10 +252,10 @@ async function finishPendingDone() {
 function askSend() {
   if (S.sending) return;
   const notes = openNotes().filter((n) => !n.tmp);
-  if (!notes.length) return;
   if (!isConfigured()) { openSettings(); return; }
-  if (pipeline.busy()) { toast(t('send.wait')); return; }
-  if (!ha.online) { toast(t('error.offline')); return; }
+  if (readLater()) { askCancelLater(); return; }
+  if (pipeline.busy() || !ha.online) { askLater(); return; }
+  if (!notes.length) return;
   const sheet = openSheet({
     title: t('send.title'),
     content: h('div', { class: 'stack' },
@@ -206,8 +268,45 @@ function askSend() {
   });
 }
 
-async function doSend(notes) {
+/* Später senden: ohne Netz oder solange noch umgewandelt wird.
+   Gesendet wird alles, was bis zum Antippen aufgenommen war, sobald es in HA liegt und Verbindung besteht. */
+function readLater() {
+  try { return JSON.parse(localStorage.getItem(LATER_KEY)); } catch { return null; }
+}
+function writeLater(v) {
+  try { if (v) localStorage.setItem(LATER_KEY, JSON.stringify(v)); else localStorage.removeItem(LATER_KEY); } catch { /* Speicher gesperrt */ }
+}
+const laterCount = () => openNotes().filter((n) => !n.tmp).length + pendingList().filter((n) => n.status !== 'error').length;
+
+async function askLater() {
+  const n = laterCount();
+  if (!n) return;
   const channel = currentChannel();
+  const yes = await confirmSheet({ title: t('send.laterTitle'), text: t('send.laterConfirm', { n, to: channelName(channel) }), ok: t('send.later') });
+  if (!yes) return;
+  writeLater({ entity: channel.entity, at: Date.now() });
+  render();
+}
+
+async function askCancelLater() {
+  const later = readLater();
+  const c = getSettings().channels.find((x) => x.entity === later?.entity) ?? { entity: later?.entity };
+  const stop = await confirmSheet({ title: t('send.laterTitle'), text: t('send.laterInfo', { to: channelName(c) }), ok: t('send.laterStop') });
+  if (stop) { writeLater(null); render(); }
+}
+
+function sendLaterIfReady() {
+  const later = readLater();
+  if (!later || S.sending || !ha.online || !S.reported || !isConfigured()) return;
+  if (pipeline.busy() || openNotes().some((n) => n.tmp)) return;
+  const channel = getSettings().channels.find((c) => c.entity === later.entity) ?? currentChannel();
+  const notes = openNotes().filter((n) => n.startedAt <= later.at);
+  writeLater(null);
+  if (notes.length) doSend(notes, channel);
+  else render();
+}
+
+async function doSend(notes, channel = currentChannel()) {
   S.sending = true;
   renderDock();
   const mail = buildMail(notes, mailFormat);
@@ -359,8 +458,10 @@ function renderDock() {
     }, channelName(c))));
   }
   const send = $('sendBtn');
-  $('sendLabel').textContent = S.sending ? t('send.sending') : open ? t('send.button', { n: open }) : t('send.go');
-  send.disabled = S.sending || open === 0;
+  const later = readLater();
+  send.classList.toggle('later', Boolean(later));
+  $('sendLabel').textContent = S.sending ? t('send.sending') : later ? t('send.planned') : open ? t('send.button', { n: open }) : t('send.go');
+  send.disabled = S.sending || (!later && open === 0 && pending === 0);
   const archived = haNotes().filter((n) => n.sent).length;
   const back = S.view === 'archive';
   const arch = $('archiveBtn');
@@ -384,6 +485,7 @@ function render() {
   renderNotes();
   renderDock();
   renderHold();
+  queueMicrotask(sendLaterIfReady);
 }
 
 pipeline.addEventListener('change', () => render());
@@ -604,7 +706,7 @@ async function openSettings({ setup = false } = {}) {
 
   const error = h('p', { class: 'form-error', hidden: true });
   const fail = (msg) => { error.textContent = msg; error.hidden = false; };
-  const save = h('button', { class: 'btn primary', type: 'button', id: 'setSave', disabled: !ha.online, onclick: async () => {
+  const save = h('button', { class: 'btn primary', type: 'button', id: 'setSave', disabled: !ha.online, hidden: !setup, onclick: async () => {
     error.hidden = true;
     const channels = channelRows.filter((r) => r.sel.value).map((r) => ({ entity: r.sel.value, name: r.nm.value.trim() }));
     if (!channels.length) return fail(t('settings.needNotify'));
@@ -624,6 +726,7 @@ async function openSettings({ setup = false } = {}) {
       }
       setSettings({ list: listId, channels, stt: sttSel.value, lang: lang.value });
       await saveRemote(ha).catch(() => {});
+      syncBackup();
       if (listId !== cur.list) { S.raw = []; S.cleaned = false; }
       sheet.close();
       await subscribeList(true);
@@ -633,7 +736,41 @@ async function openSettings({ setup = false } = {}) {
       fail(err?.status === 401 || err?.status === 403 ? t('settings.adminNeeded') : errText(err));
       save.disabled = false;
     }
-  } }, t('settings.save'));
+  } }, setup ? t('settings.save') : t('settings.saveChanges'));
+
+  // Speichern erscheint erst, wenn sich etwas geändert hat
+  const formState = () => JSON.stringify({
+    list: list.value,
+    channels: channelRows.map((r) => [r.sel.value, r.sel.value ? r.nm.value.trim() : '']),
+    stt: sttSel.value,
+    lang: lang.options.length > 1 ? lang.value : cur.lang ?? '',
+  });
+  const savedState = JSON.stringify({
+    list: listValue,
+    channels: channelRows.map((_, i) => [cur.channels[i]?.entity ?? '', cur.channels[i]?.name ?? '']),
+    stt: cur.stt ?? cloud?.entity_id ?? '',
+    lang: cur.lang ?? '',
+  });
+  const syncSave = () => { if (!setup) save.hidden = formState() === savedState; };
+
+  // Sicherung: als Datei herunterladen oder aus einer Datei übernehmen
+  const file = h('input', { type: 'file', id: 'backupFile', accept: '.json,application/json', hidden: true });
+  file.addEventListener('change', async () => {
+    const f = file.files?.[0];
+    file.value = '';
+    if (!f) return;
+    const settings = parseBackup(await f.text().catch(() => ''));
+    if (!settings) { toast(t('backup.invalid')); return; }
+    if (ha.online && !S.entities.some((e) => e.entity_id === settings.list)) { toast(t('backup.noList', { list: settings.list })); return; }
+    if (!(await confirmSheet({ title: t('backup.importTitle'), text: t('backup.importConfirm'), ok: t('backup.importGo') }))) return;
+    sheet.close();
+    await applyBackup(settings);
+    toast(t('backup.imported'));
+  });
+  const backupBtns = h('div', { class: 'btn-row' },
+    h('button', { class: 'btn', type: 'button', id: 'backupDownload', disabled: !isConfigured(), onclick: downloadBackup }, t('backup.download')),
+    h('button', { class: 'btn', type: 'button', id: 'backupImport', onclick: () => file.click() }, t('backup.import')),
+    file);
   const logout = h('button', { class: 'btn danger', type: 'button', id: 'logoutBtn', onclick: async () => {
     if (await confirmSheet({ title: t('settings.logout'), text: t('settings.logoutConfirm'), ok: t('settings.logout'), danger: true })) ha.logout();
   } }, t('settings.logout'));
@@ -665,12 +802,19 @@ async function openSettings({ setup = false } = {}) {
         field(t('settings.lang'), lang)),
       error,
       save,
+      setup ? null : section(t('settings.sectionBackup'),
+        h('p', { class: 'field-hint' }, t('backup.hint', { title: BACKUP_TITLE })),
+        backupBtns),
       setup ? null : section(t('settings.sectionLook'),
         h('div', { class: 'seg', role: 'group', 'aria-label': t('settings.theme') }, themeBtns)),
       setup ? null : section(t('settings.sectionDevice'),
         field(t('settings.repair'), clearCache, t('settings.clearCacheHint')),
         h('div', { class: 'field' }, logout, h('span', { class: 'field-hint' }, t('settings.logoutHint'))))),
   });
+  sheet.el.addEventListener('input', syncSave);
+  sheet.el.addEventListener('change', syncSave);
+  lang.addEventListener('change', syncSave);
+  syncSave();
 }
 
 // Nach dem Anlegen einer Liste die Entität suchen (HA braucht einen Moment)
@@ -704,7 +848,16 @@ function setTheme(value) {
 async function onOnline() {
   S.entities = await ha.states().catch(() => S.entities);
   await loadRemote(ha);
-  if (!getSettings().list && !S.setupShown) { S.setupShown = true; openSettings({ setup: true }); }
+  if (!isConfigured() && !S.setupShown) {
+    S.setupShown = true;
+    const found = await findBackup();
+    if (found && await confirmSheet({ title: t('backup.foundTitle'), text: t('backup.foundConfirm', { list: entityName(found.list) }), ok: t('backup.importGo') })) {
+      await applyBackup(found);
+      toast(t('backup.imported'));
+    } else if (!getSettings().list) {
+      openSettings({ setup: true });
+    }
+  }
   await subscribeList();
   pipeline.kick();
   finishPendingDone();
