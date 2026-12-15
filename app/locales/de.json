@@ -82,5 +82,15 @@
   "send.button_one": "1 Notiz senden",
   "send.button_other": "Alle {n} senden",
   "card.duration": "{d} Min.",
-  "day.today": "Heute"
+  "day.today": "Heute",
+  "settings.connection": "Verbindung",
+  "settings.server": "Home Assistant",
+  "settings.version": "Version",
+  "settings.theme": "Erscheinungsbild",
+  "theme.auto": "Gerät",
+  "theme.light": "Hell",
+  "theme.dark": "Dunkel",
+  "settings.repair": "Reparatur",
+  "settings.clearCache": "Cache leeren",
+  "settings.clearCacheHint": "Lädt die App frisch aus Home Assistant. Notizen und Einstellungen bleiben."
 }

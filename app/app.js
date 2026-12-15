@@ -10,6 +10,8 @@ import { buildMail } from './mail.js';
 import { APP_VERSION } from './version.js';
 import { initUpdate } from './update.js';
 
+window.__funkerVersion = APP_VERSION;
+
 // Für Tests lassen sich Grenzen über die Adresse verkürzen: ?maxsec=6&warnsec=4&chunk=1,5&backoff=100,100,100,100
 const params = new URLSearchParams(location.search);
 const MAX_SEC = Math.min(600, Number(params.get('maxsec')) || 180);
@@ -92,6 +94,9 @@ async function subscribeList(force = false) {
   if (!force && S.raw.length && readSnapshot().length === 0) S.raw = [];
   try {
     S.unsub = await ha.subscribeItems(list, (items) => {
+      // Schickt HA genau den Stand, den wir schon kennen, nichts neu zeichnen.
+      // Sonst wird eine Zeile, die man gerade wischt, unter dem Finger ersetzt.
+      if (S.reported && JSON.stringify(items) === JSON.stringify(S.reported)) return;
       S.reported = items;
       S.raw = applyDone(items);
       writeSnapshot();
@@ -583,10 +588,22 @@ async function openSettings({ setup = false } = {}) {
   } }, t('settings.save'));
   const logout = h('button', { class: 'btn', type: 'button', onclick: () => { if (confirm(t('settings.logoutConfirm'))) ha.logout(); } }, t('settings.logout'));
 
+  const state = !navigator.onLine ? 'offline' : ha.status;
+  const info = h('div', { class: 'info' },
+    h('div', { class: 'info-row' }, h('span', {}, t('settings.connection')), h('span', { class: `status ${state}` }, t(`status.${state}`))),
+    h('div', { class: 'info-row' }, h('span', {}, t('settings.server')), h('span', {}, new URL(ha.auth?.data?.hassUrl ?? location.origin).host)),
+    h('div', { class: 'info-row' }, h('span', {}, t('settings.version')), h('span', { class: 'version' }, APP_VERSION)));
+  const themeBtns = ['auto', 'light', 'dark'].map((value) => h('button', {
+    class: 'btn', type: 'button', 'data-theme': value, 'aria-pressed': String(getTheme() === value),
+    onclick: () => { setTheme(value); for (const b of themeBtns) b.setAttribute('aria-pressed', String(b.dataset.theme === value)); },
+  }, t(`theme.${value}`)));
+  const clearCache = h('button', { class: 'btn', type: 'button', id: 'clearCache', onclick: () => window.__funkerClearCache?.() }, t('settings.clearCache'));
+
   const sheet = openSheet({
     title: setup ? t('setup.title') : t('settings.title'),
     content: h('div', { class: 'stack' },
       setup ? h('p', {}, t('setup.intro')) : null,
+      setup ? null : info,
       ha.online ? null : h('p', { class: 'form-error' }, t('error.offline')),
       field(t('settings.list'), list, t('settings.listHint')), nameField,
       field(t('settings.notify'), notify, t('settings.notifyHint')),
@@ -594,7 +611,8 @@ async function openSettings({ setup = false } = {}) {
       field(t('settings.lang'), lang),
       error,
       h('div', { class: 'btn-row' }, save, setup ? null : logout),
-      h('p', { class: 'muted version' }, `Funker ${APP_VERSION}`)),
+      setup ? null : h('div', { class: 'field' }, h('span', { class: 'field-label' }, t('settings.theme')), h('div', { class: 'seg', role: 'group' }, themeBtns)),
+      setup ? null : field(t('settings.repair'), clearCache, t('settings.clearCacheHint'))),
   });
 }
 
@@ -607,6 +625,21 @@ async function findNewList(wanted) {
     await new Promise((r) => setTimeout(r, 400));
   }
   return null;
+}
+
+// Erscheinungsbild nur für dieses Gerät. boot.js setzt es beim Start, bevor etwas zu sehen ist.
+const THEME_KEY = 'funker.theme';
+const THEME_COLOR = { light: '#F6F4FC', dark: '#14121D' };
+function getTheme() {
+  const v = localStorage.getItem(THEME_KEY);
+  return v === 'light' || v === 'dark' ? v : 'auto';
+}
+function setTheme(value) {
+  const root = document.documentElement;
+  if (value === 'auto') { localStorage.removeItem(THEME_KEY); root.removeAttribute('data-theme'); } else { localStorage.setItem(THEME_KEY, value); root.setAttribute('data-theme', value); }
+  for (const m of document.querySelectorAll('meta[name=theme-color]')) {
+    m.setAttribute('content', value === 'auto' ? THEME_COLOR[/dark/.test(m.media) ? 'dark' : 'light'] : THEME_COLOR[value]);
+  }
 }
 
 /* ---------- Start ---------- */
@@ -634,6 +667,11 @@ async function start() {
   await pipeline.init();
   autoOpenMic();
   render();
+  // Startschutz in boot.js: die App läuft
+  window.__funkerReady = true;
+  window.dispatchEvent(new Event('funker-ready'));
+  // Aufnahmen ohne Netz liegen nur im Gerät: den Browser bitten, diesen Speicher nicht selbst zu räumen
+  navigator.storage?.persist?.().catch(() => {});
   ha.onStatus(() => {
     // Nach dem Verbinden gilt erst wieder, was HA neu meldet
     if (ha.status !== 'online') S.reported = null;

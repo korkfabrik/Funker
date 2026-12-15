@@ -64,6 +64,7 @@ const server = http.createServer(async (req, res) => {
   if (p === '/__mock/stt-fail') { sttFail = Number(url.searchParams.get('n') ?? 1); return json(res, 200, {}); }
   if (p === '/__mock/stt-delay') { sttDelay = Number(url.searchParams.get('ms') ?? 0); return json(res, 200, {}); }
   if (p === '/__mock/fail-service') { failService[url.searchParams.get('service')] = Number(url.searchParams.get('n') ?? 1); return json(res, 200, {}); }
+  if (p === '/__mock/push') { pushItems(url.searchParams.get('entity') ?? 'todo.funker'); return json(res, 200, {}); }
   if (p === '/__mock/fail-next') { failNext = true; return json(res, 200, {}); }
   if (p === '/__mock/not-admin') { notAdmin = true; return json(res, 200, {}); }
   if (p === '/__mock/add-item') {

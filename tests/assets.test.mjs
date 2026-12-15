@@ -22,7 +22,7 @@ const src = fs.readdirSync(app).filter((f) => f.endsWith('.js') && !['test.js', 
   .map((f) => fs.readFileSync(path.join(app, f), 'utf8')).join('\n');
 const base = (k) => k.replace(/_(one|other)$/, '');
 const keys = new Set(Object.keys(de).map(base));
-for (const m of src.matchAll(/\bt\('([a-z_]+\.[a-z_.]+)'/g)) {
+for (const m of src.matchAll(/\bt\('([a-z_]+\.[A-Za-z_.]+)'/g)) {
   if (!keys.has(m[1]) && !m[1].endsWith('.')) assert.fail(`Schlüssel fehlt: ${m[1]}`);
 }
 for (const [k, v] of Object.entries(de)) {

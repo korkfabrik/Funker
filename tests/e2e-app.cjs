@@ -287,6 +287,88 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
   await context.close();
   ok('Gescheiterte Notiz sperrt das Senden nicht und bleibt stehen');
 
+  // 15. Aus Merker: Speicherschutz, kein Neuzeichnen bei gleichem Stand, Einstellungen oben, Erscheinungsbild, Cache leeren
+  await mock('reset');
+  await fetch(`${BASE}/__mock/add-item?summary=Eins&due=${encodeURIComponent(due(4))}&description=${encodeURIComponent('Eins\n\n🎙 3s')}`);
+  {
+    const context = await browser.newContext({ locale: 'de-DE', viewport: { width: 390, height: 844 }, permissions: ['microphone'], serviceWorkers: 'block' });
+    await context.addInitScript(() => {
+      window.__persist = 0;
+      if (navigator.storage) navigator.storage.persist = async () => { window.__persist++; return true; };
+    });
+    const page = await context.newPage();
+    page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+    await page.goto(APP);
+    await ready(page);
+    await page.waitForSelector('#notes .tl-item');
+    assert.equal(await page.evaluate(() => window.__persist), 1, 'Speicherschutz angefragt');
+    assert.equal(await page.evaluate(() => window.__funkerReady), true);
+    // Gleicher Stand aus HA: dieselbe Zeile bleibt im DOM
+    const row = await page.$('#notes .tl-item');
+    await fetch(`${BASE}/__mock/push`);
+    await wait(300);
+    assert.equal(await row.evaluate((e) => e.isConnected), true, 'kein Neuzeichnen bei gleichem Stand');
+    await fetch(`${BASE}/__mock/add-item?summary=Zwei&due=${encodeURIComponent(due(2))}&description=${encodeURIComponent('Zwei\n\n🎙 3s')}`);
+    await page.waitForFunction(() => document.querySelectorAll('#notes .tl-item').length === 2);
+    // Einstellungen: Verbindung, Adresse, Version oben
+    await page.click('#settingsBtn');
+    await page.waitForSelector('.sheet .info');
+    const info = await page.textContent('.sheet .info');
+    assert.match(info, /Verbindung\s*Verbunden/);
+    assert.match(info, /Home Assistant\s*localhost:8123/);
+    const version = (await (await fetch(`${BASE}/local/funker/version.js`)).text()).match(/'([\d.]+)'/)[1];
+    assert.match(info, new RegExp(`Version\\s*${version.replace(/\./g, '\\.')}`));
+    // Erscheinungsbild: Dunkel fest, bleibt nach Neuladen, Gerät hebt es auf
+    assert.equal(await page.getAttribute('.seg [data-theme=auto]', 'aria-pressed'), 'true');
+    await page.click('.seg [data-theme=dark]');
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark');
+    assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(20, 18, 29)');
+    await page.reload();
+    await ready(page);
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark', 'boot.js setzt es vor dem Start');
+    assert.equal(await page.getAttribute('meta[name=theme-color][media*=light]', 'content'), '#14121D');
+    await page.click('#settingsBtn');
+    await page.click('.seg [data-theme=auto]');
+    assert.equal(await page.evaluate(() => document.documentElement.hasAttribute('data-theme')), false);
+    assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(246, 244, 252)');
+    // Cache leeren: nur Funkers Caches, dann neu laden
+    await page.evaluate(async () => { await caches.open('funker-alt'); await caches.open('fremd'); });
+    await Promise.all([page.waitForEvent('load'), page.click('#clearCache')]);
+    await ready(page);
+    assert.deepEqual((await page.evaluate(() => caches.keys())).sort(), ['fremd']);
+    await context.close();
+  }
+  ok('Aus Merker: Speicherschutz, kein Neuzeichnen, Einstellungen mit Verbindung und Version, Erscheinungsbild, Cache leeren');
+
+  // 16. Startschutz: App startet nicht, einmal aufräumen und neu laden, dann Meldung mit Knopf
+  {
+    const context = await browser.newContext({ locale: 'de-DE', serviceWorkers: 'block' });
+    let loads = 0;
+    await context.route('**/local/funker/app.js', (r) => { loads++; r.fulfill({ contentType: 'text/javascript', body: 'throw new Error("kaputt")' }); });
+    const page = await context.newPage();
+    await page.goto(APP);
+    await page.waitForSelector('#bootError', { timeout: 15000 });
+    assert.equal(loads, 2, 'genau ein neuer Versuch');
+    assert.match(await page.textContent('#bootError'), /Funker konnte nicht starten\. .*kaputt/);
+    assert.match(await page.textContent('#bootError button'), /Zurücksetzen und neu laden/);
+    await context.close();
+  }
+  ok('Startschutz: ein neuer Versuch, dann Meldung mit Knopf statt leerer Seite');
+
+  // 17. Als installierte App: Zoom gesperrt
+  {
+    const context = await browser.newContext({ locale: 'de-DE', serviceWorkers: 'block', permissions: ['microphone'] });
+    await context.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true }));
+    const page = await context.newPage();
+    await page.goto(APP);
+    await page.waitForSelector('#hold');
+    assert.equal(await page.evaluate(() => document.documentElement.classList.contains('no-zoom')), true);
+    assert.match(await page.getAttribute('meta[name=viewport]', 'content'), /maximum-scale=1/);
+    assert.equal(await page.evaluate(() => { const e = new Event('gesturestart', { cancelable: true }); document.dispatchEvent(e); return e.defaultPrevented; }), true);
+    await context.close();
+  }
+  ok('Installierte App: kein Zoomen mit zwei Fingern');
+
   assert.deepEqual(errors, []);
   await browser.close();
   console.log('Alle Schritte grün');

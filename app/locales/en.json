@@ -82,5 +82,15 @@
   "send.button_one": "Send 1 note",
   "send.button_other": "Send all {n}",
   "card.duration": "{d} min",
-  "day.today": "Today"
+  "day.today": "Today",
+  "settings.connection": "Connection",
+  "settings.server": "Home Assistant",
+  "settings.version": "Version",
+  "settings.theme": "Appearance",
+  "theme.auto": "Device",
+  "theme.light": "Light",
+  "theme.dark": "Dark",
+  "settings.repair": "Repair",
+  "settings.clearCache": "Clear cache",
+  "settings.clearCacheHint": "Loads the app fresh from Home Assistant. Notes and settings stay."
 }

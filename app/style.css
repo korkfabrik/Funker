@@ -2,17 +2,27 @@
   --bg: #F6F4FC; --card: #FFFFFF; --text: #1E1838; --muted: #5E5878; --line: #DCD6EE;
   --accent: #2E2463; --on-accent: #F6F4FC; --soft: #D9D2F5;
   --rec: #C62D3A; --rec-soft: #F4C9CD; --ok: #1E7A4E; --warn: #9A5B00; --danger: #B3261E;
+  --soft-text: var(--accent); color-scheme: light;
   --radius: 10px;
   /* Abstand oben: unter der weichen Kante, die iOS unter die Statusleiste legt */
   --top-pad: max(30px, calc(env(safe-area-inset-top) + 22px));
 }
+/* Dunkel: wie das Gerät, oder fest gewählt in den Einstellungen (data-theme aus boot.js) */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme=light]) {
     --bg: #14121D; --card: #1F1B2E; --text: #EEEAFB; --muted: #A9A2C6; --line: #352F4C;
-    --accent: #D9D2F5; --on-accent: #1E1838; --soft: #3A3160;
+    --accent: #D9D2F5; --on-accent: #1E1838; --soft: #3A3160; --soft-text: var(--text);
     --rec: #FF6B76; --rec-soft: #5A2830; --ok: #5BD08F; --warn: #F2B65A; --danger: #FF8A80;
+    color-scheme: dark;
   }
 }
+:root[data-theme=dark] {
+    --bg: #14121D; --card: #1F1B2E; --text: #EEEAFB; --muted: #A9A2C6; --line: #352F4C;
+    --accent: #D9D2F5; --on-accent: #1E1838; --soft: #3A3160; --soft-text: var(--text);
+    --rec: #FF6B76; --rec-soft: #5A2830; --ok: #5BD08F; --warn: #F2B65A; --danger: #FF8A80;
+    color-scheme: dark;
+}
+html.no-zoom { touch-action: manipulation; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 /* Die Seite selbst scrollt und federt nicht. Nur die Liste scrollt. */
 html, body { height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; }
@@ -65,8 +75,7 @@ button:focus-visible, select:focus-visible, textarea:focus-visible, input:focus-
 .card.pending .card-text { color: var(--muted); }
 .card-state { font-size: 14px; color: var(--muted); display: flex; align-items: center; gap: 8px; }
 .card.pending.error .card-state { color: var(--danger); }
-.card.setup { background: var(--soft); color: var(--accent); margin-bottom: 10px; padding: 12px 14px; }
-@media (prefers-color-scheme: dark) { .card.setup { color: var(--text); } }
+.card.setup { background: var(--soft); color: var(--soft-text); margin-bottom: 10px; padding: 12px 14px; }
 .spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--accent); animation: spin .9s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spin { animation: none; } .tl-item { transition: none; } }
@@ -82,8 +91,7 @@ button:focus-visible, select:focus-visible, textarea:focus-visible, input:focus-
 .hold-time { grid-area: 1 / 1; font-size: 30px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1; text-align: center; padding: 0 10px; }
 .hold-time:empty { display: none; }
 .hold.rec .hold-mic { display: none; }
-.hold:not(.idle):not(.rec) { background: var(--soft); color: var(--accent); border-color: var(--line); }
-@media (prefers-color-scheme: dark) { .hold:not(.idle):not(.rec) { color: var(--text); } }
+.hold:not(.idle):not(.rec) { background: var(--soft); color: var(--soft-text); border-color: var(--line); }
 .hold.rec { background: var(--rec); border-color: var(--rec-soft); color: #fff; }
 .hold.rec.warn { animation: pulse 1s ease-in-out infinite; }
 .hold.cancel { background: var(--muted); border-color: var(--line); }
@@ -144,3 +152,13 @@ button:focus-visible, select:focus-visible, textarea:focus-visible, input:focus-
 .form-error { color: var(--danger); font-size: 14px; margin: 0; }
 .form-error[hidden] { display: none; }
 .version { text-align: center; }
+
+/* Einstellungen: Kopf mit Verbindung und Version, Erscheinungsbild als drei Knöpfe */
+.info { display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); }
+.info-row { display: flex; justify-content: space-between; gap: 12px; padding: 12px 14px; font-size: 15px; }
+.info-row + .info-row { border-top: 1px solid var(--line); }
+.info-row > span:last-child { color: var(--muted); text-align: right; overflow-wrap: anywhere; }
+.info-row .status { font-size: 15px; }
+.seg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.seg .btn { flex: none; }
+.seg .btn[aria-pressed=true] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 600; }
