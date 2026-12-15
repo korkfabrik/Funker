@@ -434,6 +434,19 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
   await ready(page);
   await page.waitForSelector('#channels:not([hidden])');
   assert.equal(await page.getAttribute('#channels .chip[data-entity="notify.mobile_app_pixel"]', 'aria-pressed'), 'true', 'Wahl bleibt auf dem Gerät');
+  // Reihenfolge ändern: Privat nach oben
+  await page.click('#settingsBtn');
+  await page.waitForSelector('#moveChannel1Up');
+  assert.equal(await page.isDisabled('#moveChannel0Up'), true);
+  assert.equal(await page.isDisabled('#moveChannel2Down'), true);
+  await page.click('#moveChannel1Up');
+  assert.equal(await page.inputValue('#setNotifyName0'), 'Privat');
+  assert.equal(await page.inputValue('#setNotify0'), 'notify.mobile_app_pixel');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'moveChannel0Down', 'Fokus wandert mit');
+  await page.click('#setSave');
+  await page.waitForFunction(() => [...document.querySelectorAll('#channels .chip')].map((e) => e.textContent).join() === 'Privat,Arbeit');
+  assert.deepEqual((await mock('calls')).filter((c) => c.service === 'set_user_data').at(-1).data.value.channels.map((c) => c.name), ['Privat', 'Arbeit']);
+  await wait(300);
   // Abmelden: Rückfrage mit rotem Knopf, Abbrechen meldet nicht ab
   await page.click('#settingsBtn');
   await page.click('#logoutBtn');

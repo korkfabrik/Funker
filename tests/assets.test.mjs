@@ -35,3 +35,10 @@ const css = fs.readFileSync(path.join(app, 'style.css'), 'utf8');
 const appRule = css.match(/^\.app \{[^}]*\}/m)?.[0] ?? '';
 assert.ok(appRule && !/\d+[sdl]?vh/.test(appRule), `.app hängt an vh: ${appRule}`);
 console.log('OK   Höhe der App folgt dem sichtbaren Bereich, nicht vh');
+
+// Android färbt die untere Leiste aus dem Manifest: dunkle Farbe wie der dunkle Hintergrund
+const manifest = JSON.parse(fs.readFileSync(path.join(app, 'manifest.json'), 'utf8'));
+const darkBg = css.match(/--bg:\s*(#[0-9A-Fa-f]{6})[^}]*?\}/g)?.map((m) => m.match(/#[0-9A-Fa-f]{6}/)[0].toUpperCase()) ?? [];
+assert.ok(darkBg.includes(manifest.user_preferences?.color_scheme_dark?.theme_color), `dunkle Manifest-Farbe passt nicht zu --bg: ${darkBg}`);
+assert.ok(fs.readFileSync(path.join(app, 'index.html'), 'utf8').includes(`content="${manifest.user_preferences.color_scheme_dark.theme_color}" media="(prefers-color-scheme: dark)"`));
+console.log('OK   Manifest: dunkle Farbe für Android passt zum Dunkelmodus');

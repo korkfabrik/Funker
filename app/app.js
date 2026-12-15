@@ -688,8 +688,31 @@ async function openSettings({ setup = false } = {}) {
       option('', i === 0 ? t('settings.choose') : t('settings.channelNone'), !c),
       entitiesOf('notify').map((e) => option(e.entity_id, `${entityName(e.entity_id)} (${e.entity_id})`, e.entity_id === c?.entity)));
     const nm = h('input', { class: 'field-input', id: `setNotifyName${i}`, type: 'text', maxlength: '24', value: c?.name ?? '', placeholder: t('settings.channelNamePh'), 'aria-label': t('settings.channelName', { n: i + 1 }), autocapitalize: 'sentences' });
-    return { sel, nm, el: h('div', { class: 'channel' }, h('span', { class: 'channel-no', 'aria-hidden': 'true' }, String(i + 1)), h('div', { class: 'channel-fields' }, nm, sel)) };
+    const move = (dir) => {
+      const btn = h('button', {
+        class: 'icon-btn move', type: 'button', id: `moveChannel${i}${dir < 0 ? 'Up' : 'Down'}`,
+        'aria-label': t(dir < 0 ? 'settings.channelUp' : 'settings.channelDown', { n: i + 1 }),
+        disabled: dir < 0 ? i === 0 : i === MAX_CHANNELS - 1,
+        onclick: () => swapChannels(i, i + dir),
+      });
+      btn.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${dir < 0 ? 'M6 15l6-6 6 6' : 'M6 9l6 6 6-6'}"/></svg>`;
+      return btn;
+    };
+    return { sel, nm, el: h('div', { class: 'channel' },
+      h('span', { class: 'channel-no', 'aria-hidden': 'true' }, String(i + 1)),
+      h('div', { class: 'channel-fields' }, nm, sel),
+      h('div', { class: 'channel-move' }, move(-1), move(1))) };
   });
+  // Reihenfolge ändern: Werte zweier Zeilen tauschen. Der erste Empfänger ist die Vorwahl.
+  function swapChannels(a, b) {
+    const ra = channelRows[a], rb = channelRows[b];
+    [ra.sel.value, rb.sel.value] = [rb.sel.value, ra.sel.value];
+    [ra.nm.value, rb.nm.value] = [rb.nm.value, ra.nm.value];
+    syncSave();
+    // Der Fokus wandert mit, damit man mehrmals hintereinander schieben kann
+    const same = rb.el.querySelector(`#moveChannel${b}${b < a ? 'Up' : 'Down'}`);
+    (same.disabled ? rb.el.querySelector('.move:not([disabled])') : same)?.focus();
+  }
 
   const sttSel = h('select', { class: 'field-input', id: 'setStt' },
     entitiesOf('stt').map((e) => option(e.entity_id, entityName(e.entity_id), e.entity_id === (cur.stt ?? cloud?.entity_id))));

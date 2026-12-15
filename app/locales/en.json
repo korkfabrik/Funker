@@ -98,7 +98,7 @@
   "settings.sectionStt": "Speech recognition",
   "settings.sectionLook": "Appearance",
   "settings.sectionDevice": "This device",
-  "settings.channelsHint": "Up to three recipients, for example Work and Private. With more than one, you pick above \"Send\" where the notes go.",
+  "settings.channelsHint": "Up to three recipients, for example Work and Private. With more than one, you pick above \"Send\" where the notes go. The first one is preselected, the arrows change the order.",
   "settings.channel": "Recipient {n}",
   "settings.channelName": "Name for recipient {n}",
   "settings.channelNamePh": "Name, for example Work",
@@ -130,5 +130,7 @@
   "backup.importGo": "Apply",
   "backup.imported": "Settings applied",
   "backup.foundTitle": "Backup found",
-  "backup.foundConfirm": "The list {list} holds saved Funker settings. Apply?"
+  "backup.foundConfirm": "The list {list} holds saved Funker settings. Apply?",
+  "settings.channelUp": "Move recipient {n} up",
+  "settings.channelDown": "Move recipient {n} down"
 }

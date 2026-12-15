@@ -98,7 +98,7 @@
   "settings.sectionStt": "Spracherkennung",
   "settings.sectionLook": "Darstellung",
   "settings.sectionDevice": "Dieses Gerät",
-  "settings.channelsHint": "Bis zu drei Empfänger, zum Beispiel Arbeit und Privat. Gibt es mehr als einen, wählst du über \"Senden\", wohin die Notizen gehen.",
+  "settings.channelsHint": "Bis zu drei Empfänger, zum Beispiel Arbeit und Privat. Gibt es mehr als einen, wählst du über \"Senden\", wohin die Notizen gehen. Der erste ist vorgewählt, die Pfeile ändern die Reihenfolge.",
   "settings.channel": "Empfänger {n}",
   "settings.channelName": "Name für Empfänger {n}",
   "settings.channelNamePh": "Name, zum Beispiel Arbeit",
@@ -130,5 +130,7 @@
   "backup.importGo": "Übernehmen",
   "backup.imported": "Einstellungen übernommen",
   "backup.foundTitle": "Sicherung gefunden",
-  "backup.foundConfirm": "In der Liste {list} liegen gesicherte Einstellungen von Funker. Übernehmen?"
+  "backup.foundConfirm": "In der Liste {list} liegen gesicherte Einstellungen von Funker. Übernehmen?",
+  "settings.channelUp": "Empfänger {n} nach oben",
+  "settings.channelDown": "Empfänger {n} nach unten"
 }
