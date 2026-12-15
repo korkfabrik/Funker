@@ -22,16 +22,16 @@ Unterwegs Gedanken einsprechen, ohne zu tippen. Funker wandelt jede Aufnahme üb
 | Ort | PWA unter `/config/www/funker/`, Adresse `https://<ha>/local/funker/` |
 | Anmeldung | HA-Login (OAuth) wie bei Merker und Essensplaner, kein Long-Lived-Token |
 | Update | Wie Merker: `ha/funker_update.sh` per `shell_command`, ausgelöst von der GitHub-Integration |
-| Aufnahme | Gedrückt halten. Unter 1 s wird verworfen. Wegziehen und loslassen bricht ab. Höchstens 5 min, Countdown ab 4:30 |
+| Aufnahme | Gedrückt halten. Unter 1 s wird verworfen. Wegziehen und loslassen bricht ab. Höchstens 3 min, Countdown ab 2:30 |
 | Mikrofon | Bleibt offen, solange die App sichtbar ist, damit der Anfang nicht fehlt |
-| Spracherkennung | `/api/stt/<entity>` in HA, Standard `stt.home_assistant_cloud`, WAV 16 kHz mono 16 bit. Lange Aufnahmen in Stücke an Sprechpausen (höchstens 45 s), weil die Cloud wohl nur rund 60 s am Stück schafft. Wird mit der Testseite geprüft |
-| Ohne Netz | Audio bleibt in IndexedDB auf dem iPhone, bis der Text da ist. Danach wird das Audio gelöscht |
+| Spracherkennung | `/api/stt/<entity>` in HA, Standard `stt.home_assistant_cloud`, WAV 16 kHz mono 16 bit. Die Cloud kürzt Aufnahmen über rund 60 s ohne Fehler (Test auf Android). Darum schneidet die App schon beim Sprechen an Pausen (15 bis 40 s, höchstens 45 s) und schickt fertige Stücke sofort, 2 gleichzeitig |
+| Ohne Netz | Audio bleibt in IndexedDB auf dem Gerät, bis der Text da ist. Danach wird das Audio gelöscht |
 | Ablage | Eigene Local-To-do-Liste, von der App angelegt und in der App gewählt. Offen = noch nicht gesendet, erledigt = Archiv |
 | Eintrag | Titel: Uhrzeit und erste Worte. Beschreibung: ganzer Text. Fälligkeit: Aufnahmezeitpunkt |
 | Senden | Direkt aus der App: `notify.send_message` an die gewählte Entität (bei Stephan `notify.sharkx_work`). Erst nach Erfolg werden die Einträge erledigt |
 | Mail | Betreff "Sprachnotizen (n)". Je Notiz Datum, Uhrzeit, Dauer, Text. Älteste zuerst. Fußzeile mit Anzahl und Gesamtdauer |
 | Archiv | Gesendete Notizen 30 Tage in der App lesbar. Die App räumt beim Öffnen selbst auf, keine Automation nötig |
-| Sprache | Deutsch, sonst nach iPhone-Einstellung (de und en) |
+| Sprache | Deutsch, sonst nach Geräteeinstellung (de und en) |
 | Einstellungen | Liste, Empfänger, Spracherkennung. Gespeichert per `frontend/set_user_data`, gelten also auf allen Geräten |
 | In HA anzulegen | Nur das Update (Skript, `shell_command`, Automation). Alles andere macht die App |
 

@@ -1,0 +1,238 @@
+// Funker im Browser gegen den nachgebauten HA-Server: Aufnahme, Karten, Bearbeiten, Löschen, Senden, Archiv.
+const { chromium } = require('playwright');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const fs = require('node:fs');
+const BASE = 'http://localhost:8123';
+const APP = `${BASE}/local/funker/index.html`;
+const SHOTS = path.join(__dirname, '.shots');
+fs.mkdirSync(SHOTS, { recursive: true });
+const ok = (name) => console.log('OK  ', name);
+const mock = async (p) => (await fetch(`${BASE}/__mock/${p}`)).json();
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+let browser;
+const errors = [];
+const warns = [];
+async function open(query = '', { locale = 'de-DE', sw = 'block', permissions = ['microphone'], colorScheme = 'light' } = {}) {
+  const context = await browser.newContext({ locale, viewport: { width: 390, height: 844 }, permissions, serviceWorkers: sw, colorScheme });
+  const page = await context.newPage();
+  page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+  page.on('console', (m) => { if (m.type() === 'warning' && /fehlgeschlagen/.test(m.text())) warns.push(m.text()); });
+  page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|net::ERR/.test(m.text())) errors.push(`console: ${m.text()}`); });
+  await page.goto(APP + query);
+  return { page, context };
+}
+async function ready(page) {
+  await page.waitForSelector('#status.online');
+  await page.waitForSelector('#hold.idle');
+}
+async function holdFor(page, ms, move) {
+  const box = await page.locator('#hold').boundingBox();
+  const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
+  await page.mouse.move(cx, cy);
+  await page.mouse.down();
+  await page.waitForSelector('#hold.rec');
+  await wait(ms);
+  if (move) await page.mouse.move(cx, box.y - 200);
+  await page.mouse.up();
+}
+const cards = (page) => page.locator('#notes .card:not(.setup)');
+const texts = async (page) => (await cards(page).locator('.card-text').allInnerTexts());
+
+(async () => {
+  browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'] });
+
+  // 1. Start mit eingerichteter Liste, Aufnahme, Karte, Eintrag in HA
+  await mock('reset');
+  let { page, context } = await open();
+  await ready(page);
+  assert.ok(!page.url().includes('auth_callback'));
+  assert.match(await page.textContent('#notes'), /Noch keine Notizen/);
+  assert.equal((await page.textContent('#sendBtn')).trim(), 'Senden (0)');
+  assert.ok(await page.locator('#sendBtn').isDisabled());
+  ok('Start: verbunden, Mikrofon offen, leere Liste, Senden gesperrt');
+
+  await holdFor(page, 2500);
+  await page.waitForFunction(() => document.querySelector('#notes .card')?.textContent.includes('Erkannt'));
+  const items = await mock('items');
+  assert.equal(items.length, 1);
+  assert.match(items[0].description, /^Erkannt \d\.\d Sekunden\.\n\n🎙 \d+s$/);
+  assert.match(items[0].due, /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/);
+  assert.match(items[0].summary, /^\d\d\.\d\d\. \d\d:\d\d · Erkannt/);
+  assert.equal(await cards(page).count(), 1);
+  assert.equal((await page.textContent('#sendBtn')).trim(), 'Senden (1)');
+  const stt = await mock('stt-calls');
+  assert.equal(stt.length, 1, JSON.stringify(stt) + JSON.stringify(warns));
+  assert.equal(stt[0].header, 'format=wav; codec=pcm; sample_rate=16000; bit_rate=16; channel=1; language=de-DE');
+  ok('Aufnahme 2,5 s wird Text, Karte, Eintrag in HA mit Dauer und Zeit, Spracherkennung mit de-DE');
+  await page.screenshot({ path: `${SHOTS}/app-1.png` });
+
+  // 2. Zu kurz und Abbrechen: nichts passiert
+  await holdFor(page, 400);
+  await page.waitForFunction(() => document.getElementById('toast').textContent.includes('Zu kurz'));
+  await holdFor(page, 1500, true);
+  await wait(400);
+  assert.equal((await mock('stt-calls')).length, 1, 'keine weitere Anfrage');
+  assert.equal(await cards(page).count(), 1);
+  ok('Unter 1 s und Wegziehen: verworfen, keine Anfrage');
+
+  // 3. Bearbeiten
+  await cards(page).first().click();
+  const area = page.locator('textarea.note-edit');
+  await area.waitFor();
+  await area.fill('Angebot Kältetechnik prüfen.');
+  await page.click('.sheet .btn.primary');
+  await page.waitForFunction(() => document.querySelector('#notes .card-text')?.textContent === 'Angebot Kältetechnik prüfen.');
+  await page.waitForFunction(async () => (await (await fetch('/__mock/items')).json())[0].description.startsWith('Angebot Kältetechnik prüfen.'));
+  const edited = (await mock('items'))[0];
+  assert.match(edited.summary, /· Angebot Kältetechnik prüfen\.$/);
+  assert.match(edited.description, /\n\n🎙 \d+s$/, 'Dauerzeile bleibt');
+  ok('Bearbeiten: Text und Titel in HA geändert, Dauer bleibt');
+
+  // 4. Zweite Notiz, Senden mit Rückfrage
+  await holdFor(page, 2200);
+  await page.waitForFunction(() => document.querySelectorAll('#notes .card').length === 2 && !document.querySelector('#notes .card.pending'));
+  assert.equal((await page.textContent('#sendBtn')).trim(), 'Senden (2)');
+  await page.click('#sendBtn');
+  await page.waitForSelector('#confirmSend');
+  assert.match(await page.textContent('.sheet'), /2 Notizen an SharkX Work senden\?/);
+  await page.click('#confirmSend');
+  await page.waitForFunction(() => document.getElementById('toast').textContent.includes('2 Notizen gesendet'));
+  const calls = await mock('calls');
+  const mail = calls.find((c) => c.domain === 'notify');
+  assert.equal(mail.service, 'send_message');
+  assert.equal(mail.entity, 'notify.sharkx_work');
+  assert.equal(mail.data.title, 'Sprachnotizen (2)');
+  const lines = mail.data.message.split('\n\n');
+  assert.equal(lines.length, 3);
+  assert.match(lines[0], /\(0:0\d\)\nAngebot Kältetechnik prüfen\.$/, 'älteste zuerst');
+  assert.match(lines[1], /\nErkannt \d\.\d Sekunden\.$/);
+  assert.match(lines[2], /^Gesendet von Funker · 2 Notizen · 0:0\d Min\.$/);
+  await page.waitForFunction(async () => (await (await fetch('/__mock/items')).json()).every((i) => i.status === 'completed'));
+  assert.equal((await page.textContent('#sendBtn')).trim(), 'Senden (0)');
+  assert.equal((await page.textContent('#archiveBtn')).trim(), 'Gesendet (2)');
+  ok('Senden: Rückfrage, eine Mail, älteste zuerst, Fußzeile, Einträge erledigt');
+
+  // 5. Archiv
+  await page.click('#archiveBtn');
+  await page.waitForFunction(() => document.querySelectorAll('#notes .card').length === 2);
+  assert.match(await page.textContent('#notes'), /Gesendete Notizen der letzten 30 Tage/);
+  assert.equal((await page.textContent('#archiveBtn')).trim(), 'Zurück');
+  await page.screenshot({ path: `${SHOTS}/app-archive.png` });
+  await page.click('#archiveBtn');
+  assert.match(await page.textContent('#notes'), /Noch keine Notizen/);
+  ok('Archiv zeigt die zwei gesendeten Notizen, Zurück leert die Hauptansicht');
+  await context.close();
+
+  // 6. Wischen zum Löschen: erst Rückgängig, dann endgültig
+  await mock('reset');
+  for (const [n, s] of [['x1', 'Eins'], ['x2', 'Zwei']]) {
+    await fetch(`${BASE}/__mock/add-item?summary=${s}&due=2026-12-14%2009:0${n[1]}:00&description=${encodeURIComponent(`Text ${s}\n\n🎙 5s`)}`);
+  }
+  ({ page, context } = await open());
+  await ready(page);
+  await page.waitForFunction(() => document.querySelectorAll('#notes .card').length === 2);
+  const swipe = async (idx) => {
+    const box = await cards(page).nth(idx).boundingBox();
+    const y = box.y + box.height / 2;
+    await page.mouse.move(box.x + 20, y);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 120, y, { steps: 6 });
+    await page.mouse.move(box.x + box.width - 5, y, { steps: 6 });
+    await page.mouse.up();
+  };
+  await swipe(0);
+  await page.waitForFunction(() => document.querySelectorAll('#notes .card').length === 1);
+  await page.click('.toast-action');
+  await page.waitForFunction(() => document.querySelectorAll('#notes .card').length === 2);
+  assert.equal((await mock('items')).length, 2, 'nach Rückgängig noch in HA');
+  await swipe(0);
+  await page.waitForFunction(() => document.querySelectorAll('#notes .card').length === 1);
+  await page.waitForFunction(async () => (await (await fetch('/__mock/items')).json()).length === 1, null, { timeout: 8000 });
+  ok('Wischen: löscht, Rückgängig holt zurück, sonst nach 5 s in HA gelöscht');
+  await context.close();
+
+  // 7. Aufräumen: Gesendetes älter als 30 Tage wird beim Start gelöscht
+  await mock('reset');
+  await fetch(`${BASE}/__mock/add-item?summary=alt&status=completed&due=2026-01-01%2008:00:00&description=Alt`);
+  await fetch(`${BASE}/__mock/add-item?summary=neu&status=completed&due=${encodeURIComponent(new Date(Date.now() - 86400000).toISOString().slice(0, 19).replace('T', ' '))}&description=Neu`);
+  ({ page, context } = await open());
+  await ready(page);
+  await page.waitForFunction(async () => (await (await fetch('/__mock/items')).json()).length === 1);
+  assert.equal((await mock('items'))[0].summary, 'neu');
+  ok('Aufräumen: 30 Tage alte gesendete Notiz gelöscht, gestrige bleibt');
+  await context.close();
+
+  // 8. Schon während der Aufnahme wird umgewandelt, Stücke ergeben einen Text
+  await mock('reset');
+  ({ page, context } = await open('?chunk=1,4'));
+  await ready(page);
+  const box = await page.locator('#hold').boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.waitForSelector('#hold.rec');
+  await wait(6500);
+  const during = (await mock('stt-calls')).length;
+  assert.ok(during >= 1, `Anfragen vor dem Loslassen: ${during}`);
+  await page.mouse.up();
+  await page.waitForFunction(() => document.querySelector('#notes .card')?.textContent.includes('Erkannt') && !document.querySelector('#notes .card.pending'));
+  const joined = (await mock('items'))[0].description;
+  assert.ok((joined.match(/Erkannt/g) ?? []).length >= 2, joined);
+  ok(`Lange Aufnahme: ${during} Anfrage(n) schon vor dem Loslassen, Stücke zu einem Text zusammengefügt`);
+  await context.close();
+
+  // 9. Höchstdauer: stoppt von selbst
+  await mock('reset');
+  ({ page, context } = await open('?maxsec=4&warnsec=2'));
+  await ready(page);
+  const b2 = await page.locator('#hold').boundingBox();
+  await page.mouse.move(b2.x + b2.width / 2, b2.y + b2.height / 2);
+  await page.mouse.down();
+  await page.waitForSelector('#hold.rec.warn');
+  assert.match(await page.textContent('#holdTime'), /^noch \d s$/);
+  await page.waitForFunction(() => !document.querySelector('#hold.rec'), null, { timeout: 5000 });
+  await page.waitForFunction(() => document.getElementById('toast').textContent.includes('Höchstdauer'));
+  await page.mouse.up();
+  await page.waitForFunction(() => document.querySelector('#notes .card')?.textContent.includes('Erkannt'));
+  ok('Höchstdauer: Countdown, stoppt von selbst, Aufnahme gespeichert');
+  await context.close();
+
+  // 10. Spracherkennung fällt aus: Notiz bleibt, wird wiederholt, kommt durch
+  await mock('reset');
+  ({ page, context } = await open());
+  await ready(page);
+  await fetch(`${BASE}/__mock/stt-fail?n=1`);
+  await holdFor(page, 2000);
+  await page.waitForSelector('#notes .card.pending');
+  await page.waitForFunction(() => document.querySelector('#notes .card')?.textContent.includes('Erkannt') && !document.querySelector('#notes .card.pending'), null, { timeout: 10000 });
+  assert.equal((await mock('items')).length, 1);
+  assert.equal((await mock('stt-calls')).length, 2);
+  ok('Fehler der Spracherkennung: zweiter Versuch klappt, genau eine Notiz');
+
+  // 11. Verbindung weg: Aufnahme wartet auf Netz und geht danach raus
+  await fetch(`${BASE}/__mock/drop?ms=2500`);
+  await page.waitForSelector('#status.offline, #status.connecting');
+  await holdFor(page, 2000);
+  await page.waitForSelector('#notes .card.pending.waiting');
+  assert.equal((await mock('items')).length, 1);
+  assert.match(await page.textContent('#hint'), /1 Notiz wird noch umgewandelt/);
+  await page.waitForFunction(() => document.querySelectorAll('#notes .card').length === 2 && !document.querySelector('#notes .card.pending'), null, { timeout: 20000 });
+  assert.equal((await mock('items')).length, 2);
+  ok('Verbindung weg: Karte "Wartet auf Netz", nach dem Wiederverbinden Text und Eintrag');
+  await context.close();
+
+  // 12. Englisch
+  await mock('reset');
+  ({ page, context } = await open('', { locale: 'en-GB' }));
+  await page.waitForSelector('#hold.idle');
+  assert.match(await page.textContent('#holdLabel'), /Hold and speak/);
+  assert.equal((await page.textContent('#sendBtn')).trim(), 'Send (0)');
+  assert.equal(await page.evaluate(() => document.documentElement.lang), 'de');
+  await context.close();
+  ok('Englisches Gerät: englische Texte');
+
+  assert.deepEqual(errors, []);
+  await browser.close();
+  console.log('Alle Schritte grün');
+})().catch(async (e) => { console.error('FEHLER', e); await browser?.close(); process.exit(1); });

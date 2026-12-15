@@ -1,0 +1,584 @@
+// Funker: Sprachnotizen per Gedrückthalten, Text aus Home Assistant, eine Mail für die ganze Sitzung.
+import { HA } from './ha.js';
+import { Pipeline } from './pipeline.js';
+import { Mic } from './mic.js';
+import { LANG, t, formatDateTime, formatDuration, formatTime, formatDay } from './i18n.js';
+import { h, toast, openSheet } from './ui.js';
+import { getSettings, setSettings, isConfigured, loadRemote, saveRemote, onSettings } from './settings.js';
+import { encode, decode, sameNote, isExpired, ARCHIVE_DAYS } from './notes.js';
+import { buildMail } from './mail.js';
+import { APP_VERSION } from './version.js';
+import { initUpdate } from './update.js';
+
+// Für Tests lassen sich Grenzen über die Adresse verkürzen: ?maxsec=6&warnsec=4&chunk=1,5
+const params = new URLSearchParams(location.search);
+const MAX_SEC = Math.min(600, Number(params.get('maxsec')) || 180);
+const WARN_SEC = Number(params.get('warnsec')) || Math.max(1, MAX_SEC - 30);
+const chunk = params.get('chunk') ? (([a, b]) => ({ minSec: Number(a), forceSec: Number(b) }))(params.get('chunk').split(',')) : {};
+const CANCEL_PX = 60;
+const SNAPSHOT_KEY = 'funker.snapshot';
+const DONE_KEY = 'funker.done';
+
+const $ = (id) => document.getElementById(id);
+const ha = new HA();
+const mic = new Mic();
+
+const S = {
+  raw: readSnapshot(), // Einträge der Liste aus HA (roh)
+  optimistic: [], // gerade angelegt, HA hat es noch nicht gemeldet
+  hidden: new Set(), // gelöscht, HA hat es noch nicht bestätigt
+  entities: [],
+  view: 'main',
+  sending: false,
+  subscribed: null,
+  unsub: null,
+  cleaned: false,
+  setupShown: false,
+};
+
+function readSnapshot() {
+  try {
+    const snap = JSON.parse(localStorage.getItem(SNAPSHOT_KEY));
+    return snap?.list && snap.list === getSettings().list ? snap.items : [];
+  } catch { return []; }
+}
+function writeSnapshot() {
+  try { localStorage.setItem(SNAPSHOT_KEY, JSON.stringify({ list: getSettings().list, items: S.raw })); } catch { /* Speicher voll */ }
+}
+
+const errText = (err) => err?.message ?? err?.code ?? String(err);
+const sttLang = () => getSettings().lang || (LANG === 'de' ? 'de-DE' : 'en-GB');
+const entityName = (id) => S.entities.find((e) => e.entity_id === id)?.attributes?.friendly_name ?? id ?? '';
+const entitiesOf = (domain) => S.entities.filter((e) => e.entity_id.startsWith(`${domain}.`))
+  .sort((a, b) => entityName(a.entity_id).localeCompare(entityName(b.entity_id)));
+
+/* ---------- Notizen aus HA ---------- */
+
+function haNotes() {
+  const real = S.raw.map(decode);
+  S.optimistic = S.optimistic.filter((o) => Date.now() - o.at < 20000 && !real.some((r) => sameNote(r, o)));
+  return [...real, ...S.optimistic].filter((n) => !S.hidden.has(n.uid));
+}
+// Wartende Notizen, die HA schon kennt, zeigt nur die echte Karte
+const pendingList = () => pipeline.list().filter((p) => !haNotes().some((n) => sameNote(n, p)));
+const openNotes = () => haNotes().filter((n) => !n.sent);
+
+const pipeline = new Pipeline({
+  chunk,
+  canWork: () => Boolean(ha.online && getSettings().stt && getSettings().list),
+  transcribe: (wav) => ha.transcribe(getSettings().stt, sttLang(), wav),
+  save: saveNote,
+});
+
+async function saveNote(note) {
+  const { list } = getSettings();
+  // Kam die Antwort beim letzten Versuch nicht an, liegt die Notiz vielleicht schon in HA
+  if (S.raw.map(decode).some((n) => sameNote(n, note))) return;
+  await ha.todo('add_item', list, encode(note));
+  S.optimistic.push({ uid: `tmp-${note.id}`, text: note.text, duration: note.duration, startedAt: note.startedAt, sent: false, at: Date.now(), tmp: true });
+}
+
+async function subscribeList(force = false) {
+  const { list } = getSettings();
+  if (!ha.conn || !list || (S.subscribed === list && !force)) return;
+  S.unsub?.();
+  S.unsub = null;
+  S.subscribed = list;
+  if (!force && S.raw.length && readSnapshot().length === 0) S.raw = [];
+  try {
+    S.unsub = await ha.subscribeItems(list, (items) => {
+      S.raw = items;
+      writeSnapshot();
+      cleanupOld();
+      finishPendingDone();
+      render();
+    });
+  } catch (err) {
+    S.subscribed = null;
+    toast(t('error.list', { msg: errText(err) }));
+  }
+}
+
+// Gesendetes nach 30 Tagen löschen, einmal je Start
+function cleanupOld() {
+  if (S.cleaned) return;
+  S.cleaned = true;
+  const old = S.raw.map(decode).filter((n) => isExpired(n));
+  if (old.length) ha.todo('remove_item', getSettings().list, { item: old.map((n) => n.uid) }).catch(() => {});
+}
+
+/* ---------- Senden ---------- */
+
+const mailFormat = {
+  title: ({ n }) => t('mail.title', { n }),
+  footer: ({ n, duration }) => t('mail.footer', { n, duration }),
+  formatDateTime,
+  formatDuration,
+};
+
+function readDone() {
+  try { return JSON.parse(localStorage.getItem(DONE_KEY)) ?? []; } catch { return []; }
+}
+const writeDone = (uids) => { try { localStorage.setItem(DONE_KEY, JSON.stringify(uids)); } catch { /* Speicher voll */ } };
+
+// Die Mail ist raus, aber das Abhaken in HA hat nicht geklappt: beim nächsten Mal nachholen, damit nichts doppelt rausgeht
+async function finishPendingDone() {
+  const todo = readDone().filter((uid) => S.raw.some((r) => r.uid === uid && r.status !== 'completed'));
+  if (!todo.length) { if (readDone().length) writeDone([]); return; }
+  if (!ha.online) return;
+  const results = await Promise.allSettled(todo.map((uid) => ha.todo('update_item', getSettings().list, { item: uid, status: 'completed' })));
+  writeDone(todo.filter((_, i) => results[i].status === 'rejected'));
+}
+
+function askSend() {
+  if (S.sending) return;
+  const notes = openNotes().filter((n) => !n.tmp);
+  if (!notes.length) return;
+  if (!isConfigured()) { openSettings(); return; }
+  if (pipeline.list().length) { toast(t('send.wait')); return; }
+  if (!ha.online) { toast(t('error.offline')); return; }
+  const sheet = openSheet({
+    title: t('send.title'),
+    content: h('div', { class: 'stack' },
+      h('p', {}, t('send.confirm', { n: notes.length, to: entityName(getSettings().notify) })),
+      h('div', { class: 'btn-row' },
+        h('button', { class: 'btn', type: 'button', onclick: () => sheet.close() }, t('common.cancel')),
+        h('button', { class: 'btn primary', type: 'button', id: 'confirmSend', onclick: () => { sheet.close(); doSend(notes); } }, t('send.go'))),
+    ),
+  });
+}
+
+async function doSend(notes) {
+  S.sending = true;
+  renderDock();
+  const mail = buildMail(notes, mailFormat);
+  try {
+    await ha.call('notify', 'send_message', { title: mail.title, message: mail.message }, getSettings().notify);
+  } catch (err) {
+    S.sending = false;
+    renderDock();
+    toast(t('send.failed', { msg: errText(err) }), { ms: 8000 });
+    return;
+  }
+  // Mail ist raus. Jetzt als gesendet markieren und vorher merken, falls die App dabei endet.
+  const uids = notes.map((n) => n.uid);
+  writeDone([...new Set([...readDone(), ...uids])]);
+  S.raw = S.raw.map((r) => (uids.includes(r.uid) ? { ...r, status: 'completed' } : r));
+  S.sending = false;
+  render();
+  toast(t('send.ok', { n: mail.count }));
+  const results = await Promise.allSettled(uids.map((uid) => ha.todo('update_item', getSettings().list, { item: uid, status: 'completed' })));
+  writeDone(readDone().filter((uid) => !uids.includes(uid) || results[uids.indexOf(uid)].status === 'rejected'));
+  if (results.some((r) => r.status === 'rejected')) toast(t('send.markFailed'), { ms: 8000 });
+}
+
+/* ---------- Karten ---------- */
+
+function when(ms) {
+  const d = new Date(ms);
+  const now = new Date();
+  const today = d.toDateString() === now.toDateString();
+  return today ? formatTime(ms) : `${formatDay(ms)} · ${formatTime(ms)}`;
+}
+
+// Wischen zum Löschen. Senkrechtes Scrollen bleibt beim Browser.
+function swipeable(el, onCommit) {
+  let x0 = null, y0 = 0, id = 0, dx = 0, drag = false, swiped = false;
+  el.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    x0 = e.clientX; y0 = e.clientY; id = e.pointerId; dx = 0; drag = false; swiped = false;
+  });
+  el.addEventListener('pointermove', (e) => {
+    if (x0 === null || e.pointerId !== id) return;
+    const mx = e.clientX - x0, my = e.clientY - y0;
+    if (!drag) {
+      if (Math.abs(mx) > 12 && Math.abs(mx) > Math.abs(my) * 1.5) { drag = true; el.setPointerCapture(id); el.classList.add('dragging'); } else return;
+    }
+    dx = mx;
+    el.style.transform = `translateX(${dx}px)`;
+    el.style.opacity = String(1 - Math.min(0.6, Math.abs(dx) / (el.offsetWidth * 1.2)));
+  });
+  const end = (e) => {
+    if (e.pointerId !== id || x0 === null) return;
+    x0 = null;
+    if (!drag) return;
+    swiped = true;
+    el.classList.remove('dragging');
+    if (Math.abs(dx) > el.offsetWidth * 0.45) {
+      el.style.transform = `translateX(${Math.sign(dx) * el.offsetWidth}px)`;
+      el.style.opacity = '0';
+      setTimeout(onCommit, 150);
+    } else {
+      el.style.transform = '';
+      el.style.opacity = '';
+    }
+  };
+  el.addEventListener('pointerup', end);
+  el.addEventListener('pointercancel', end);
+  return { consumed: () => { const was = swiped; swiped = false; return was; } };
+}
+
+function noteCard(n, { swipe = true } = {}) {
+  const card = h('button', { class: `card${n.tmp ? ' tmp' : ''}${n.sent ? ' sent' : ''}`, type: 'button', 'data-uid': n.uid },
+    h('span', { class: 'card-meta' }, h('span', {}, when(n.startedAt)), h('span', {}, formatDuration(n.duration))),
+    h('span', { class: 'card-text' }, n.text || '…'));
+  const sw = swipe && !n.tmp ? swipeable(card, () => removeNote(n)) : null;
+  card.addEventListener('click', () => { if (sw?.consumed() || n.tmp) return; openNote(n); });
+  return card;
+}
+
+const STATUS_TEXT = { transcribing: 'card.transcribing', waiting: 'card.waiting', saving: 'card.saving', error: 'card.error' };
+
+function pendingCard(n) {
+  const card = h('button', { class: `card pending ${n.status}`, type: 'button', 'data-id': n.id },
+    h('span', { class: 'card-meta' }, h('span', {}, when(n.startedAt)), h('span', {}, formatDuration(n.duration))),
+    n.text ? h('span', { class: 'card-text' }, n.text) : null,
+    h('span', { class: 'card-state' }, n.status === 'transcribing' || n.status === 'saving' ? h('span', { class: 'spin', 'aria-hidden': 'true' }) : null, t(STATUS_TEXT[n.status])));
+  card.addEventListener('click', () => openPending(n));
+  return card;
+}
+
+function renderNotes() {
+  const box = $('notes');
+  if (S.view === 'archive') {
+    const sent = haNotes().filter((n) => n.sent).sort((a, b) => b.startedAt - a.startedAt);
+    if (!sent.length) { box.replaceChildren(h('p', { class: 'empty' }, t('archive.empty', { d: ARCHIVE_DAYS }))); return; }
+    const groups = [];
+    for (const n of sent) {
+      const day = new Date(n.startedAt).toDateString();
+      if (groups.at(-1)?.day !== day) groups.push({ day, ms: n.startedAt, notes: [] });
+      groups.at(-1).notes.push(n);
+    }
+    box.replaceChildren(h('p', { class: 'hint-top' }, t('archive.hint', { d: ARCHIVE_DAYS })),
+      ...groups.flatMap((g) => [h('h2', { class: 'day' }, formatDay(g.ms)), h('div', { class: 'grid' }, g.notes.map((n) => noteCard(n)))]));
+    return;
+  }
+  const cards = [
+    ...pendingList().map((n) => ({ ms: n.startedAt, el: pendingCard(n) })),
+    ...openNotes().map((n) => ({ ms: n.startedAt, el: noteCard(n) })),
+  ].sort((a, b) => b.ms - a.ms);
+  const setup = !isConfigured()
+    ? h('button', { class: 'card setup', type: 'button', onclick: () => openSettings({ setup: true }) }, h('strong', {}, t('setup.title')), h('span', {}, t('setup.hint')))
+    : null;
+  if (!cards.length) {
+    box.replaceChildren(...[setup, h('p', { class: 'empty' }, t('notes.empty'))].filter(Boolean));
+    return;
+  }
+  box.replaceChildren(...[setup, h('div', { class: 'grid' }, cards.map((c) => c.el))].filter(Boolean));
+}
+
+function renderDock() {
+  const open = openNotes().filter((n) => !n.tmp).length;
+  const pending = pendingList().length;
+  const send = $('sendBtn');
+  send.textContent = S.sending ? t('send.sending') : t('send.button', { n: open });
+  send.disabled = S.sending || open === 0;
+  const archived = haNotes().filter((n) => n.sent).length;
+  $('archiveBtn').textContent = S.view === 'archive' ? t('archive.back') : t('archive.button', { n: archived });
+  const hint = $('hint');
+  hint.hidden = pending === 0;
+  hint.textContent = pending ? t('hint.pending', { n: pending }) : '';
+}
+
+function renderStatus() {
+  const state = !navigator.onLine ? 'offline' : ha.status;
+  const el = $('status');
+  el.className = `status ${state}`;
+  el.textContent = t(`status.${state}`);
+}
+
+function render() {
+  renderStatus();
+  renderNotes();
+  renderDock();
+  renderHold();
+}
+
+pipeline.addEventListener('change', () => render());
+pipeline.addEventListener('saved', () => render());
+pipeline.addEventListener('empty', () => toast(t('rec.empty')));
+
+/* ---------- Karte öffnen, ändern, löschen ---------- */
+
+function openNote(n) {
+  const text = h('textarea', { class: 'field-input note-edit', rows: '8', 'aria-label': t('edit.text'), readonly: n.sent ? true : false }, n.text);
+  text.value = n.text;
+  const save = h('button', { class: 'btn primary', type: 'button', onclick: async () => { sheet.close(); if (text.value.trim() !== n.text.trim()) await saveEdit(n, text.value.trim()); } }, t('edit.save'));
+  const copy = h('button', { class: 'btn', type: 'button', onclick: async () => {
+    try { await navigator.clipboard.writeText(text.value); toast(t('edit.copied')); } catch { text.select(); }
+  } }, t('edit.copy'));
+  const del = h('button', { class: 'btn danger', type: 'button', onclick: () => { sheet.close(); removeNote(n); } }, t('edit.delete'));
+  const sheet = openSheet({
+    title: `${when(n.startedAt)} · ${formatDuration(n.duration)}`,
+    content: h('div', { class: 'stack' }, text, h('div', { class: 'btn-row' }, n.sent ? null : save, copy, del)),
+  });
+}
+
+function openPending(n) {
+  const buttons = [];
+  if (n.status === 'error') buttons.push(h('button', { class: 'btn primary', type: 'button', onclick: () => { sheet.close(); pipeline.retry(n.id); } }, t('card.retry')));
+  buttons.push(h('button', { class: 'btn danger', type: 'button', onclick: async () => { sheet.close(); await pipeline.discard(n.id); render(); } }, t('card.discard')));
+  const sheet = openSheet({
+    title: `${when(n.startedAt)} · ${formatDuration(n.duration)}`,
+    content: h('div', { class: 'stack' }, h('p', {}, n.text || t(STATUS_TEXT[n.status])), h('p', { class: 'muted' }, t('card.pendingHint')), h('div', { class: 'btn-row' }, buttons)),
+  });
+}
+
+async function saveEdit(n, text) {
+  if (!text) { removeNote(n); return; }
+  const enc = encode({ startedAt: n.startedAt, duration: n.duration, text });
+  const prev = S.raw;
+  S.raw = S.raw.map((r) => (r.uid === n.uid ? { ...r, summary: enc.item, description: enc.description } : r));
+  render();
+  try {
+    await ha.todo('update_item', getSettings().list, { item: n.uid, rename: enc.item, description: enc.description });
+  } catch (err) {
+    S.raw = prev;
+    render();
+    toast(t('error.save', { msg: errText(err) }));
+  }
+}
+
+function removeNote(n) {
+  S.hidden.add(n.uid);
+  render();
+  let undone = false;
+  const timer = setTimeout(async () => {
+    if (undone) return;
+    try {
+      await ha.todo('remove_item', getSettings().list, { item: n.uid });
+    } catch (err) {
+      S.hidden.delete(n.uid);
+      render();
+      toast(t('error.delete', { msg: errText(err) }));
+    }
+  }, 5000);
+  toast(t('delete.done'), { action: t('delete.undo'), ms: 5000, onAction: () => { undone = true; clearTimeout(timer); S.hidden.delete(n.uid); render(); } });
+}
+
+/* ---------- Aufnahme ---------- */
+
+const hold = $('hold');
+let session = null;
+let recStart = 0;
+let cancelled = false;
+let tick = 0;
+let ended = null;
+
+function renderHold() {
+  const label = $('holdLabel');
+  const time = $('holdTime');
+  hold.classList.toggle('rec', Boolean(session));
+  hold.classList.toggle('cancel', Boolean(session) && cancelled);
+  hold.classList.toggle('denied', mic.state === 'denied');
+  hold.classList.toggle('idle', mic.state === 'on' && !session);
+  if (session) {
+    label.textContent = cancelled ? t('hold.cancel') : t('hold.recording');
+    return;
+  }
+  time.textContent = '';
+  label.textContent = { on: t('hold.idle'), opening: t('hold.opening'), denied: t('hold.denied'), off: t('hold.enable') }[mic.state];
+}
+
+mic.addEventListener('state', () => { if (mic.state !== 'on' && session) stopRecording('mic'); renderHold(); });
+
+function startRecording(e) {
+  if (session) return;
+  if (mic.state !== 'on') { if (mic.state !== 'opening') mic.open(); return; }
+  e.preventDefault();
+  hold.setPointerCapture?.(e.pointerId);
+  mic.resume();
+  recStart = Date.now();
+  cancelled = false;
+  ended = null;
+  session = pipeline.startSession(recStart, mic.sampleRate);
+  mic.sink = (block) => session?.feed(block);
+  navigator.vibrate?.(12);
+  clearInterval(tick);
+  tick = setInterval(() => {
+    const sec = (Date.now() - recStart) / 1000;
+    $('holdTime').textContent = sec >= WARN_SEC ? t('hold.left', { s: Math.max(0, Math.ceil(MAX_SEC - sec)) }) : formatDuration(sec);
+    hold.classList.toggle('warn', sec >= WARN_SEC);
+    if (sec >= MAX_SEC) stopRecording('max');
+  }, 200);
+  $('holdTime').textContent = '0:00';
+  renderHold();
+}
+
+function moveRecording(e) {
+  if (!session) return;
+  const r = hold.getBoundingClientRect();
+  const out = e.clientX < r.left - CANCEL_PX || e.clientX > r.right + CANCEL_PX || e.clientY < r.top - CANCEL_PX || e.clientY > r.bottom + CANCEL_PX;
+  if (out !== cancelled) { cancelled = out; renderHold(); }
+}
+
+async function stopRecording(reason) {
+  if (!session) return;
+  const s = session;
+  const wasCancelled = cancelled;
+  session = null;
+  clearInterval(tick);
+  mic.sink = null;
+  hold.classList.remove('warn');
+  navigator.vibrate?.(8);
+  renderHold();
+  if (wasCancelled) { await s.cancel(); render(); return; }
+  const id = await s.end();
+  if (!id) toast(t('rec.short'));
+  else if (reason === 'max') toast(t('rec.max'));
+  else if (reason === 'background' || reason === 'mic') toast(t('rec.interrupted'));
+  render();
+}
+
+hold.addEventListener('pointerdown', startRecording);
+hold.addEventListener('pointermove', moveRecording);
+hold.addEventListener('pointerup', () => stopRecording('up'));
+hold.addEventListener('pointercancel', () => stopRecording('system'));
+hold.addEventListener('contextmenu', (e) => e.preventDefault());
+hold.addEventListener('keydown', (e) => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat && mic.state !== 'on') mic.open(); });
+
+async function autoOpenMic() {
+  if (mic.state !== 'off') return;
+  if ((await mic.permission()) === 'granted') mic.open();
+}
+
+document.addEventListener('visibilitychange', async () => {
+  if (document.hidden) {
+    if (session) await stopRecording('background');
+    mic.close();
+  } else {
+    autoOpenMic();
+    pipeline.kick();
+    render();
+  }
+});
+window.addEventListener('online', () => { pipeline.kick(); render(); });
+window.addEventListener('offline', () => render());
+
+/* ---------- Einstellungen ---------- */
+
+function field(label, control, hint) {
+  return h('label', { class: 'field' }, h('span', { class: 'field-label' }, label), control, hint ? h('span', { class: 'field-hint' }, hint) : null);
+}
+
+async function openSettings({ setup = false } = {}) {
+  if (ha.online) S.entities = await ha.states().catch(() => S.entities);
+  const cur = getSettings();
+  const lists = entitiesOf('todo');
+  const cloud = entitiesOf('stt').find((e) => e.entity_id.includes('cloud')) ?? entitiesOf('stt')[0];
+  const option = (value, text, selected) => h('option', { value, selected }, text);
+
+  const listValue = cur.list ?? lists.find((e) => entityName(e.entity_id).toLowerCase() === 'funker')?.entity_id ?? '__new__';
+  const list = h('select', { class: 'field-input', id: 'setList' },
+    lists.map((e) => option(e.entity_id, entityName(e.entity_id), e.entity_id === listValue)),
+    option('__new__', t('settings.listNew'), listValue === '__new__'));
+  const name = h('input', { class: 'field-input', id: 'setListName', type: 'text', value: 'Funker', autocapitalize: 'sentences' });
+  const nameField = field(t('settings.listName'), name);
+  const syncName = () => { nameField.hidden = list.value !== '__new__'; };
+  list.addEventListener('change', syncName);
+  syncName();
+
+  const notify = h('select', { class: 'field-input', id: 'setNotify' },
+    option('', t('settings.choose'), !cur.notify),
+    entitiesOf('notify').map((e) => option(e.entity_id, `${entityName(e.entity_id)} (${e.entity_id})`, e.entity_id === cur.notify)));
+
+  const sttSel = h('select', { class: 'field-input', id: 'setStt' },
+    entitiesOf('stt').map((e) => option(e.entity_id, entityName(e.entity_id), e.entity_id === (cur.stt ?? cloud?.entity_id))));
+  const lang = h('select', { class: 'field-input', id: 'setLang' }, option('', t('settings.langAuto')));
+  const loadLangs = async () => {
+    if (!sttSel.value || !ha.online) return;
+    try {
+      const langs = (await ha.sttLanguages(sttSel.value)).sort();
+      lang.replaceChildren(option('', t('settings.langAuto'), !cur.lang), ...langs.map((l) => option(l, l, l === cur.lang)));
+    } catch { /* Sprachen nicht abrufbar, "wie Gerät" bleibt */ }
+  };
+  sttSel.addEventListener('change', loadLangs);
+  loadLangs();
+
+  const error = h('p', { class: 'form-error', hidden: true });
+  const fail = (msg) => { error.textContent = msg; error.hidden = false; };
+  const save = h('button', { class: 'btn primary', type: 'button', id: 'setSave', disabled: !ha.online, onclick: async () => {
+    error.hidden = true;
+    if (!notify.value) return fail(t('settings.needNotify'));
+    if (!sttSel.value) return fail(t('settings.needStt'));
+    save.disabled = true;
+    try {
+      let listId = list.value;
+      if (listId === '__new__') {
+        const wanted = name.value.trim() || 'Funker';
+        await ha.createTodoList(wanted);
+        listId = await findNewList(wanted);
+        if (!listId) throw new Error(t('settings.listMissing'));
+      }
+      setSettings({ list: listId, notify: notify.value, stt: sttSel.value, lang: lang.value });
+      await saveRemote(ha).catch(() => {});
+      if (listId !== cur.list) { S.raw = []; S.cleaned = false; }
+      sheet.close();
+      await subscribeList(true);
+      pipeline.kick();
+      render();
+    } catch (err) {
+      fail(err?.status === 401 || err?.status === 403 ? t('settings.adminNeeded') : errText(err));
+      save.disabled = false;
+    }
+  } }, t('settings.save'));
+  const logout = h('button', { class: 'btn', type: 'button', onclick: () => { if (confirm(t('settings.logoutConfirm'))) ha.logout(); } }, t('settings.logout'));
+
+  const sheet = openSheet({
+    title: setup ? t('setup.title') : t('settings.title'),
+    content: h('div', { class: 'stack' },
+      setup ? h('p', {}, t('setup.intro')) : null,
+      ha.online ? null : h('p', { class: 'form-error' }, t('error.offline')),
+      field(t('settings.list'), list, t('settings.listHint')), nameField,
+      field(t('settings.notify'), notify, t('settings.notifyHint')),
+      field(t('settings.stt'), sttSel),
+      field(t('settings.lang'), lang),
+      error,
+      h('div', { class: 'btn-row' }, save, setup ? null : logout),
+      h('p', { class: 'muted version' }, `Funker ${APP_VERSION}`)),
+  });
+}
+
+// Nach dem Anlegen einer Liste die Entität suchen (HA braucht einen Moment)
+async function findNewList(wanted) {
+  for (let i = 0; i < 8; i++) {
+    S.entities = await ha.states().catch(() => S.entities);
+    const hit = entitiesOf('todo').find((e) => entityName(e.entity_id).toLowerCase() === wanted.toLowerCase());
+    if (hit) return hit.entity_id;
+    await new Promise((r) => setTimeout(r, 400));
+  }
+  return null;
+}
+
+/* ---------- Start ---------- */
+
+async function onOnline() {
+  S.entities = await ha.states().catch(() => S.entities);
+  await loadRemote(ha);
+  if (!getSettings().list && !S.setupShown) { S.setupShown = true; openSettings({ setup: true }); }
+  await subscribeList();
+  pipeline.kick();
+  finishPendingDone();
+  render();
+}
+
+$('settingsBtn').addEventListener('click', () => openSettings());
+$('sendBtn').addEventListener('click', askSend);
+$('archiveBtn').addEventListener('click', () => { S.view = S.view === 'archive' ? 'main' : 'archive'; $('notes').scrollTop = 0; render(); });
+onSettings(() => render());
+
+async function start() {
+  render();
+  initUpdate((reload) => toast(t('update.available'), { action: t('update.reload'), onAction: reload, ms: 600000 }));
+  await pipeline.init();
+  autoOpenMic();
+  render();
+  ha.onStatus(() => { render(); if (ha.status === 'online') onOnline(); });
+  try {
+    await ha.connect();
+  } catch (err) {
+    toast(t('error.connect', { msg: errText(err) }), { ms: 10000 });
+  }
+}
+
+start();

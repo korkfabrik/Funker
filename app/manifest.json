@@ -4,7 +4,7 @@
   "short_name": "Funker",
   "description": "Sprachnotizen per Home Assistant als Text ins Postfach",
   "lang": "de",
-  "start_url": "./test.html",
+  "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",

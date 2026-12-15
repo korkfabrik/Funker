@@ -25,7 +25,20 @@ export function resample(input, from, to) {
   return out;
 }
 
+export function toInt16(pcm) {
+  const out = new Int16Array(pcm.length);
+  for (let i = 0; i < pcm.length; i++) {
+    const v = Math.max(-1, Math.min(1, pcm[i]));
+    out[i] = v < 0 ? v * 0x8000 : v * 0x7fff;
+  }
+  return out;
+}
+
 export function wav(pcm) {
+  return wavFromInt16(toInt16(pcm));
+}
+
+export function wavFromInt16(pcm) {
   const buf = new ArrayBuffer(44 + pcm.length * 2);
   const v = new DataView(buf);
   const str = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
@@ -33,10 +46,7 @@ export function wav(pcm) {
   str(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
   v.setUint32(24, RATE, true); v.setUint32(28, RATE * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
   str(36, 'data'); v.setUint32(40, pcm.length * 2, true);
-  for (let i = 0; i < pcm.length; i++) {
-    const s = Math.max(-1, Math.min(1, pcm[i]));
-    v.setInt16(44 + i * 2, s < 0 ? s * 0x8000 : s * 0x7fff, true);
-  }
+  for (let i = 0; i < pcm.length; i++) v.setInt16(44 + i * 2, pcm[i], true);
   return new Blob([buf], { type: 'audio/wav' });
 }
 
@@ -65,6 +75,23 @@ export function quietThreshold(rms) {
   return 10 ** ((lo + ((best + 1) / bins) * (hi - lo)) / 20);
 }
 
+// Schnittstelle im Fenster [lo, hi) der Pegelreihe: Mitte der längsten leisen Strecke, bei Gleichstand die späteste.
+// Gibt es keine leise Strecke, die leiseste Stelle.
+export function pickCut(rms, lo, hi, quiet) {
+  let best = -1;
+  let bestLen = 0;
+  let run = 0;
+  for (let f = lo; f < hi; f++) {
+    run = rms[f] < quiet ? run + 1 : 0;
+    if (run && run >= bestLen) { bestLen = run; best = f - Math.floor(run / 2); }
+  }
+  if (best < 0) {
+    best = lo;
+    for (let f = lo; f < hi; f++) if (rms[f] <= rms[best]) best = f;
+  }
+  return best;
+}
+
 // Schneidet an Sprechpausen: sucht im Fenster 15 bis 45 s die längste leise Stelle, bei Gleichstand die späteste.
 export function splitAtPauses(pcm) {
   const frame = RATE / 50;
@@ -80,19 +107,7 @@ export function splitAtPauses(pcm) {
   let start = 0;
   const fps = 50;
   while (n - start > PAUSE_MAX_SEC * fps) {
-    const lo = start + PAUSE_MIN_SEC * fps;
-    const hi = start + PAUSE_MAX_SEC * fps;
-    let best = -1;
-    let bestLen = 0;
-    let run = 0;
-    for (let f = lo; f < hi; f++) {
-      run = rms[f] < quiet ? run + 1 : 0;
-      if (run && run >= bestLen) { bestLen = run; best = f - Math.floor(run / 2); }
-    }
-    if (best < 0) {
-      best = lo;
-      for (let f = lo; f < hi; f++) if (rms[f] <= rms[best]) best = f;
-    }
+    const best = pickCut(rms, start + PAUSE_MIN_SEC * fps, start + PAUSE_MAX_SEC * fps, quiet);
     cuts.push(best);
     start = best;
   }
@@ -106,4 +121,72 @@ export function splitFixed(pcm, sec) {
   const parts = [];
   for (let i = 0; i < pcm.length; i += sec * RATE) parts.push(pcm.subarray(i, i + sec * RATE));
   return parts;
+}
+
+// Rechnet laufend von der Abtastrate des Geräts auf 16 kHz um (Mittelwert über die Eingangswerte je Ausgangswert).
+export function createResampler(from, to = RATE) {
+  const step = from / to;
+  let acc = 0;
+  let count = 0;
+  let pos = 0;
+  return {
+    push(input) {
+      const out = [];
+      for (let i = 0; i < input.length; i++) {
+        acc += input[i];
+        count++;
+        pos += 1;
+        if (pos >= step) {
+          out.push(acc / count);
+          acc = 0;
+          count = 0;
+          pos -= step;
+        }
+      }
+      return Float32Array.from(out);
+    },
+  };
+}
+
+// Teilt eine laufende Aufnahme schon während des Sprechens an Sprechpausen.
+// push() liefert fertige Stücke (15 bis 40 s), finish() den Rest.
+export function createChunker({ minSec = PAUSE_MIN_SEC, forceSec = 40 } = {}) {
+  const FRAME = RATE / 50;
+  const FPS = 50;
+  let buf = new Float32Array((forceSec + 5) * RATE);
+  let len = 0;
+  let rms = [];
+  return {
+    get pendingSec() { return len / RATE; },
+    push(pcm) {
+      const chunks = [];
+      let at = 0;
+      while (at < pcm.length) {
+        const take = Math.min(pcm.length - at, buf.length - len);
+        buf.set(pcm.subarray(at, at + take), len);
+        len += take;
+        at += take;
+        for (let f = rms.length; (f + 1) * FRAME <= len; f++) {
+          let sum = 0;
+          for (let i = f * FRAME; i < (f + 1) * FRAME; i++) sum += buf[i] * buf[i];
+          rms.push(Math.sqrt(sum / FRAME));
+        }
+        if (len >= forceSec * RATE) {
+          const quiet = quietThreshold(rms);
+          const cut = pickCut(rms, minSec * FPS, Math.min(rms.length, forceSec * FPS), quiet);
+          chunks.push(buf.slice(0, cut * FRAME));
+          buf.copyWithin(0, cut * FRAME, len);
+          len -= cut * FRAME;
+          rms = rms.slice(cut);
+        }
+      }
+      return chunks;
+    },
+    finish() {
+      const rest = len > 0 ? buf.slice(0, len) : null;
+      len = 0;
+      rms = [];
+      return rest;
+    },
+  };
 }
