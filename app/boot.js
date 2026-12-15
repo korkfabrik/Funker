@@ -68,7 +68,21 @@
     var done = function () { location.reload(); };
     // Ohne Netz nichts löschen, sonst startet die App offline gar nicht mehr
     if (navigator.onLine === false) return done();
-    clearOwn().then(done, done);
+    // Danach den Service Worker frisch installieren lassen. Er holt alle Dateien am Browser-Cache vorbei,
+    // den Home Assistant für /local einen Monat lang erlaubt.
+    clearOwn()
+      .then(function () {
+        if (!('serviceWorker' in navigator)) return;
+        return navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(function (reg) {
+          var worker = reg.installing || reg.waiting || reg.active;
+          if (!worker || worker.state === 'activated') return;
+          return new Promise(function (resolve) {
+            worker.addEventListener('statechange', function () { if (worker.state === 'activated' || worker.state === 'redundant') resolve(); });
+            setTimeout(resolve, 15000);
+          });
+        });
+      })
+      .then(done, done);
   }
   window.__funkerClearCache = function () { flag(null); reset(); };
 

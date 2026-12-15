@@ -369,6 +369,36 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
   }
   ok('Installierte App: kein Zoomen mit zwei Fingern');
 
+  // 18. Update wie in HA: Dateien mit einem Monat Browser-Cache, Ordner verboten.
+  // Der Service Worker muss sich trotzdem installieren und die neue Version wirklich frisch holen.
+  await mock('reset');
+  {
+    const context = await browser.newContext({ locale: 'de-DE', serviceWorkers: 'allow', permissions: ['microphone'] });
+    const page = await context.newPage();
+    page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+    await page.goto(APP);
+    await ready(page);
+    await page.waitForFunction(() => navigator.serviceWorker.controller !== null, null, { timeout: 15000 }).catch(() => {});
+    assert.ok(await page.evaluate(() => navigator.serviceWorker.controller !== null), 'Service Worker installiert und aktiv');
+    const before = await page.evaluate(async () => (await import('./version.js')).APP_VERSION);
+    await mock('version?v=9.9.9');
+    await page.evaluate(async () => (await navigator.serviceWorker.getRegistration()).update());
+    await page.waitForFunction(() => document.getElementById('toast').textContent.includes('verfügbar'), null, { timeout: 15000 });
+    await Promise.all([page.waitForEvent('load'), page.click('.toast-action')]);
+    await ready(page);
+    await page.click('#settingsBtn');
+    await page.waitForSelector('.sheet .info');
+    assert.match(await page.textContent('.sheet .info'), /Version\s*9\.9\.9/, `nach dem Update noch ${before}`);
+    // Ohne Netz startet die App aus dem Service Worker
+    await context.setOffline(true);
+    await page.reload();
+    await page.waitForSelector('#hold');
+    await context.setOffline(false);
+    await context.close();
+    await mock('version?v=');
+  }
+  ok('Update trotz Browser-Cache von HA: Hinweis, Neu laden, neue Version läuft, auch ohne Netz');
+
   assert.deepEqual(errors, []);
   await browser.close();
   console.log('Alle Schritte grün');

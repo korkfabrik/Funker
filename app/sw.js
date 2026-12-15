@@ -1,10 +1,11 @@
 // Service Worker: legt die App ins Gerät, damit sie auch ohne Netz startet.
 // Eine neue Version wartet, bis man im Hinweis "Neu laden" tippt. Nur eigene Caches anfassen,
 // unter derselben Adresse läuft das HA-Frontend.
-const CACHE_VERSION = '0.4.0';
+// Home Assistant liefert /local mit einem Monat Browser-Cache aus und verbietet Ordner wie "./".
+// Darum: alle Dateien mit cache: 'reload' am Browser-Cache vorbei holen, und "./" nie direkt laden.
+const CACHE_VERSION = '0.4.1';
 const CACHE = `funker-${CACHE_VERSION}`;
 const ASSETS = [
-  './',
   './index.html',
   './app.js',
   './boot.js',
@@ -32,7 +33,17 @@ const ASSETS = [
 ];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(ASSETS)));
+  // Alles oder nichts: Fehlt eine Datei, schlägt die Installation fehl, die alte Version läuft weiter
+  // und beim nächsten Prüfen wird es erneut versucht. So startet nie eine halbe Version.
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE);
+    try {
+      await Promise.all(ASSETS.map((asset) => cache.add(new Request(asset, { cache: 'reload' }))));
+    } catch (err) {
+      await caches.delete(CACHE);
+      throw err;
+    }
+  })());
 });
 
 self.addEventListener('activate', (event) => {
@@ -50,16 +61,18 @@ self.addEventListener('fetch', (event) => {
   const req = event.request;
   const url = new URL(req.url);
   if (req.method !== 'GET' || url.origin !== location.origin) return;
-  if (!url.pathname.startsWith(new URL('./', self.registration.scope).pathname)) return;
+  const base = new URL('./', self.registration.scope).pathname;
+  if (!url.pathname.startsWith(base)) return;
+  // Die App selbst (auch "./" und mit ?auth_callback=...) kommt immer als index.html aus dem Cache.
+  // Andere Seiten wie test.html gehen direkt zum Server.
+  const isStart = req.mode === 'navigate' && (url.pathname === base || url.pathname.endsWith('/index.html'));
+  if (req.mode === 'navigate' && !isStart) return;
+  const key = isStart ? new URL('./index.html', self.registration.scope).href : req;
   event.respondWith((async () => {
     const cache = await caches.open(CACHE);
-    const hit = await cache.match(req, { ignoreSearch: true });
+    const hit = await cache.match(key, { ignoreSearch: true });
     if (hit) return hit;
-    try {
-      return await fetch(req);
-    } catch (err) {
-      if (req.mode === 'navigate') return (await cache.match('./index.html')) ?? Response.error();
-      throw err;
-    }
+    // Nicht im Cache: frisch vom Server, nie aus dem Browser-Cache
+    return fetch(req.url, { cache: 'reload' });
   })());
 });

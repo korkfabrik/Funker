@@ -3,7 +3,7 @@ export function initUpdate(onAvailable) {
   if (!('serviceWorker' in navigator)) return;
   let reloading = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (reloading) location.reload(); });
-  navigator.serviceWorker.register('./sw.js').then((reg) => {
+  navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then((reg) => {
     const check = () => {
       if (reg.waiting && navigator.serviceWorker.controller) {
         onAvailable(() => { reloading = true; reg.waiting.postMessage('SKIP_WAITING'); });

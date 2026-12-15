@@ -11,10 +11,12 @@ const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css
 const STT = 'stt.home_assistant_cloud';
 const MAX_SEC = Number(process.env.MOCK_STT_MAX_SEC || 60); // wie Azure: längere Stücke werden abgeschnitten
 
+let fakeVersion = null;
 let lists, userData, calls, sttCalls, sttFail, sttDelay, failNext, failService, notAdmin, seq, flows, refuseUntil;
 function reset({ withList = true } = {}) {
   lists = withList ? { 'todo.funker': { name: 'Funker', items: [] } } : {};
   userData = withList ? { funker_settings: { list: 'todo.funker', notify: 'notify.sharkx_work', stt: STT, lang: null } } : {};
+  fakeVersion = null;
   calls = []; sttCalls = []; sttFail = 0; sttDelay = 0; failNext = false; failService = {}; notAdmin = false; seq = 0; flows = {}; refuseUntil = 0;
 }
 reset();
@@ -64,6 +66,7 @@ const server = http.createServer(async (req, res) => {
   if (p === '/__mock/stt-fail') { sttFail = Number(url.searchParams.get('n') ?? 1); return json(res, 200, {}); }
   if (p === '/__mock/stt-delay') { sttDelay = Number(url.searchParams.get('ms') ?? 0); return json(res, 200, {}); }
   if (p === '/__mock/fail-service') { failService[url.searchParams.get('service')] = Number(url.searchParams.get('n') ?? 1); return json(res, 200, {}); }
+  if (p === '/__mock/version') { fakeVersion = url.searchParams.get('v') || null; return json(res, 200, {}); }
   if (p === '/__mock/push') { pushItems(url.searchParams.get('entity') ?? 'todo.funker'); return json(res, 200, {}); }
   if (p === '/__mock/fail-next') { failNext = true; return json(res, 200, {}); }
   if (p === '/__mock/not-admin') { notAdmin = true; return json(res, 200, {}); }
@@ -112,10 +115,17 @@ const server = http.createServer(async (req, res) => {
 
   if (p.startsWith('/local/funker')) {
     const rel = p.replace('/local/funker', '') || '/';
-    if (rel.endsWith('/')) return res.writeHead(404).end('nicht gefunden');
+    // Wie HA: Ordner sind verboten, Dateien kommen mit einem Monat Browser-Cache
+    if (rel.endsWith('/')) return res.writeHead(403).end('403: Forbidden');
     const file = path.join(ROOT, rel);
     if (!file.startsWith(ROOT) || !fs.existsSync(file)) return res.writeHead(404).end('nicht gefunden');
-    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
+    const head = { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'public, max-age=2678400' };
+    // Für den Update-Test: eine neuere Version auf dem Server vortäuschen
+    if (fakeVersion && (rel === '/version.js' || rel === '/sw.js')) {
+      const text = fs.readFileSync(file, 'utf8').replace(/'\d+\.\d+\.\d+'/, `'${fakeVersion}'`);
+      return res.writeHead(200, head).end(text);
+    }
+    res.writeHead(200, head);
     return fs.createReadStream(file).pipe(res);
   }
   res.writeHead(404).end('nicht gefunden');
