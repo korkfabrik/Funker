@@ -3,7 +3,7 @@
 // unter derselben Adresse läuft das HA-Frontend.
 // Home Assistant liefert /local mit einem Monat Browser-Cache aus und verbietet Ordner wie "./".
 // Darum: alle Dateien mit cache: 'reload' am Browser-Cache vorbei holen, und "./" nie direkt laden.
-const CACHE_VERSION = '0.4.1';
+const CACHE_VERSION = '0.5.0';
 const CACHE = `funker-${CACHE_VERSION}`;
 const ASSETS = [
   './index.html',
@@ -55,6 +55,7 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('message', (event) => {
   if (event.data === 'SKIP_WAITING') self.skipWaiting();
+  if (event.data?.type === 'VERSION') event.ports[0]?.postMessage({ version: CACHE_VERSION });
 });
 
 self.addEventListener('fetch', (event) => {

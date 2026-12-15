@@ -112,7 +112,16 @@ button:focus-visible, select:focus-visible, textarea:focus-visible, input:focus-
 .btn.round.back .ico-back { display: block; }
 .btn.round.back .ico-archive { display: none; }
 #archiveCount:empty { display: none; }
-.btn.danger { color: var(--danger); }
+.btn.danger { color: var(--danger); border-color: var(--danger); }
+.btn.danger-fill { background: var(--danger); border-color: var(--danger); color: #fff; font-weight: 600; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme=light]) .btn.danger-fill { color: #2A0B0A; } }
+:root[data-theme=dark] .btn.danger-fill { color: #2A0B0A; }
+
+/* Schnellwahl des Empfängers über "Senden" */
+.channels { display: flex; gap: 8px; width: 100%; overflow-x: auto; scrollbar-width: none; }
+.channels[hidden] { display: none; }
+.chip { flex: 1 1 0; min-width: 0; min-height: 40px; padding: 0 12px; border-radius: 20px; border: 1.5px solid var(--line); background: transparent; color: var(--text); font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chip[aria-pressed=true] { background: var(--soft); border-color: var(--accent); color: var(--soft-text); font-weight: 700; }
 .btn:disabled { opacity: .45; }
 
 .toast {
@@ -162,3 +171,10 @@ button:focus-visible, select:focus-visible, textarea:focus-visible, input:focus-
 .seg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .seg .btn { flex: none; }
 .seg .btn[aria-pressed=true] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 600; }
+
+/* Einstellungen in Abschnitten */
+.set-section { display: flex; flex-direction: column; gap: 10px; }
+.set-section h3 { margin: 6px 0 0; font-size: 13px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.channel { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 10px; align-items: start; }
+.channel-no { width: 28px; height: 28px; margin-top: 10px; border-radius: 14px; background: var(--soft); color: var(--soft-text); display: grid; place-items: center; font-size: 14px; font-weight: 700; }
+.channel-fields { display: flex; flex-direction: column; gap: 6px; }

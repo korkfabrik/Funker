@@ -38,6 +38,15 @@ export function hideToast() {
 }
 
 // Fenster von unten. Zurück-Taste und Wischen von Android schließen es.
+// Offene Fenster als Stapel: Zurück und Escape schließen nur das oberste
+const sheets = [];
+let skipPop = 0;
+window.addEventListener('popstate', () => {
+  if (skipPop) { skipPop--; return; }
+  sheets.at(-1)?.close(true);
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') sheets.at(-1)?.close(); });
+
 export function openSheet({ title, content, onClose, label }) {
   let closed = false;
   history.pushState({ sheet: true }, '', location.href);
@@ -48,22 +57,19 @@ export function openSheet({ title, content, onClose, label }) {
       h('div', { class: 'sheet-body' }, content),
     ),
   );
-  const onPop = () => close(true);
-  const onKey = (e) => e.key === 'Escape' && close();
-  window.addEventListener('popstate', onPop);
-  document.addEventListener('keydown', onKey);
   document.body.append(root);
   requestAnimationFrame(() => root.classList.add('open'));
 
   function close(viaBack = false) {
     if (closed) return;
     closed = true;
-    window.removeEventListener('popstate', onPop);
-    document.removeEventListener('keydown', onKey);
+    sheets.splice(sheets.indexOf(api), 1);
     root.classList.remove('open');
     setTimeout(() => root.remove(), 220);
-    if (!viaBack && history.state?.sheet) history.back();
+    if (!viaBack && history.state?.sheet) { skipPop++; history.back(); }
     onClose?.();
   }
-  return { close, el: root };
+  const api = { close, el: root };
+  sheets.push(api);
+  return api;
 }

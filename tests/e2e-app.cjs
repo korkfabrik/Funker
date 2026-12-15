@@ -105,7 +105,7 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
   await page.waitForSelector('#confirmSend');
   assert.match(await page.textContent('.sheet'), /2 Notizen an SharkX Work senden\?/);
   await page.click('#confirmSend');
-  await page.waitForFunction(() => document.getElementById('toast').textContent.includes('2 Notizen gesendet'));
+  await page.waitForFunction(() => document.getElementById('toast').textContent.includes('2 Notizen an SharkX Work gesendet'));
   const calls = await mock('calls');
   const mail = calls.find((c) => c.domain === 'notify');
   assert.equal(mail.service, 'send_message');
@@ -282,7 +282,7 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
   assert.match(await page.textContent('.sheet'), /1 Notiz an .* senden\?/);
   assert.match(await page.textContent('.sheet'), /1 Notiz konnte nicht umgewandelt werden und bleibt hier\./);
   await page.click('#confirmSend');
-  await page.waitForFunction(() => document.getElementById('toast').textContent.includes('1 Notiz gesendet'));
+  await page.waitForFunction(() => document.getElementById('toast').textContent.includes('1 Notiz an SharkX Work gesendet'));
   assert.equal(await cards(page).count(), 1, 'die gescheiterte Karte bleibt');
   await context.close();
   ok('Gescheiterte Notiz sperrt das Senden nicht und bleibt stehen');
@@ -383,7 +383,7 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
     const before = await page.evaluate(async () => (await import('./version.js')).APP_VERSION);
     await mock('version?v=9.9.9');
     await page.evaluate(async () => (await navigator.serviceWorker.getRegistration()).update());
-    await page.waitForFunction(() => document.getElementById('toast').textContent.includes('verfügbar'), null, { timeout: 15000 });
+    await page.waitForFunction(() => document.getElementById('toast').textContent.includes('Version 9.9.9 verfügbar'), null, { timeout: 15000 });
     await Promise.all([page.waitForEvent('load'), page.click('.toast-action')]);
     await ready(page);
     await page.click('#settingsBtn');
@@ -398,6 +398,66 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
     await mock('version?v=');
   }
   ok('Update trotz Browser-Cache von HA: Hinweis, Neu laden, neue Version läuft, auch ohne Netz');
+
+  // 19. Bis zu drei Empfänger mit eigenem Namen, Schnellwahl über Senden. Rot und Rückfrage bei Abmelden und Verwerfen.
+  await mock('reset');
+  await fetch(`${BASE}/__mock/add-item?summary=Eins&due=${encodeURIComponent(due(4))}&description=${encodeURIComponent('Eins\n\n🎙 3s')}`);
+  ({ page, context } = await open('?backoff=100,100,100,100'));
+  await ready(page);
+  assert.equal(await page.isHidden('#channels'), true, 'mit einem Empfänger keine Auswahl');
+  await page.click('#settingsBtn');
+  await page.waitForSelector('#setNotify0');
+  assert.equal(await page.inputValue('#setNotify0'), 'notify.sharkx_work', 'alter Empfänger übernommen');
+  assert.deepEqual(await page.$$eval('.set-section h3', (els) => els.map((e) => e.textContent)), ['Notizen', 'Empfänger', 'Spracherkennung', 'Darstellung', 'Dieses Gerät']);
+  await page.fill('#setNotifyName0', 'Arbeit');
+  await page.selectOption('#setNotify1', 'notify.mobile_app_pixel');
+  await page.fill('#setNotifyName1', 'Privat');
+  // Abmelden ist rot und fragt nach
+  assert.match(await page.getAttribute('#logoutBtn', 'class'), /danger/);
+  await page.click('#setSave');
+  await page.waitForSelector('#channels:not([hidden])');
+  const saved = (await mock('calls')).filter((c) => c.service === 'set_user_data').at(-1).data.value;
+  assert.deepEqual(saved.channels, [{ entity: 'notify.sharkx_work', name: 'Arbeit' }, { entity: 'notify.mobile_app_pixel', name: 'Privat' }]);
+  assert.deepEqual(await page.$$eval('#channels .chip', (els) => els.map((e) => [e.textContent, e.getAttribute('aria-pressed')])), [['Arbeit', 'true'], ['Privat', 'false']]);
+  await page.click('#channels .chip[data-entity="notify.mobile_app_pixel"]');
+  assert.equal(await page.getAttribute('#channels .chip[data-entity="notify.mobile_app_pixel"]', 'aria-pressed'), 'true');
+  await page.click('#sendBtn');
+  await page.waitForSelector('#confirmSend');
+  assert.match(await page.textContent('.sheet-root.open'), /1 Notiz an Privat senden\?/);
+  await page.click('#confirmSend');
+  await page.waitForFunction(() => document.getElementById('toast').textContent.includes('1 Notiz an Privat gesendet'));
+  assert.equal((await mock('calls')).find((c) => c.domain === 'notify').entity, 'notify.mobile_app_pixel');
+  await page.reload();
+  await ready(page);
+  await page.waitForSelector('#channels:not([hidden])');
+  assert.equal(await page.getAttribute('#channels .chip[data-entity="notify.mobile_app_pixel"]', 'aria-pressed'), 'true', 'Wahl bleibt auf dem Gerät');
+  // Abmelden: Rückfrage mit rotem Knopf, Abbrechen meldet nicht ab
+  await page.click('#settingsBtn');
+  await page.click('#logoutBtn');
+  await page.waitForSelector('#confirmOk.danger-fill');
+  await page.click('#confirmCancel');
+  await wait(300);
+  assert.ok(await page.isVisible('#status.online'), 'nicht abgemeldet');
+  await page.goBack().catch(() => {});
+  await page.keyboard.press('Escape');
+  await wait(300);
+  // Verwerfen einer Aufnahme: Rückfrage, erst dann weg
+  await fetch(`${BASE}/__mock/stt-fail?n=99`);
+  await holdFor(page, 1800);
+  await page.waitForSelector('#notes .card.pending.error', { timeout: 15000 });
+  await page.click('#notes .card.pending.error');
+  await page.click('#discardBtn');
+  await page.waitForSelector('#confirmOk.danger-fill');
+  assert.match(await page.textContent('.sheet-root.open'), /nicht rückgängig/);
+  await page.click('#confirmCancel');
+  await wait(300);
+  assert.equal(await page.locator('#notes .card.pending.error').count(), 1, 'Abbrechen behält die Aufnahme');
+  await page.click('#notes .card.pending.error');
+  await page.click('#discardBtn');
+  await page.click('#confirmOk');
+  await page.waitForFunction(() => !document.querySelector('#notes .card.pending'));
+  await context.close();
+  ok('Empfänger: bis zu drei mit Namen, Schnellwahl über Senden, Wahl bleibt. Abmelden und Verwerfen rot mit Rückfrage');
 
   assert.deepEqual(errors, []);
   await browser.close();

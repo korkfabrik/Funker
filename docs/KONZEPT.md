@@ -30,6 +30,9 @@ Unterwegs Gedanken einsprechen, ohne zu tippen. Funker wandelt jede Aufnahme üb
 | Ablage | Eigene Local-To-do-Liste, von der App angelegt und in der App gewählt. Offen = noch nicht gesendet, erledigt = Archiv |
 | Eintrag | Titel: Uhrzeit und erste Worte. Beschreibung: ganzer Text. Fälligkeit: Aufnahmezeitpunkt |
 | Senden | Direkt aus der App: `notify.send_message` an die gewählte Entität (bei Stephan `notify.sharkx_work`). Erst nach Erfolg werden die Einträge erledigt |
+| Empfänger | Bis zu drei `notify`-Entitäten mit eigenem Namen. Bei mehr als einem Schnellwahl über "Senden". Die Wahl merkt sich jedes Gerät |
+| Rot und Rückfrage | Abmelden und Aufnahme verwerfen sind rot und fragen nach. Liste wechseln fragt nach, wenn offene Notizen da sind. Löschen per Wischen hat Rückgängig |
+| Update-Hinweis | Nennt die neue Version, wie bei Merker |
 | Mail | Betreff "Sprachnotizen (n)". Je Notiz Datum, Uhrzeit, Dauer, Text. Älteste zuerst. Fußzeile mit Anzahl und Gesamtdauer |
 | Archiv | Gesendete Notizen 30 Tage in der App lesbar. Die App räumt beim Öffnen selbst auf, keine Automation nötig |
 | Sprache | Deutsch, sonst nach Geräteeinstellung (de und en) |
@@ -38,7 +41,7 @@ Unterwegs Gedanken einsprechen, ohne zu tippen. Funker wandelt jede Aufnahme üb
 
 ## Nicht in Version 1
 
-KI-Überarbeitung des Texts (Füllwörter, Aufgaben herausziehen), Abspielen der Aufnahme, mehrere Empfänger.
+KI-Überarbeitung des Texts (Füllwörter, Aufgaben herausziehen), Abspielen der Aufnahme.
 
 ## Mail-Beispiel
 

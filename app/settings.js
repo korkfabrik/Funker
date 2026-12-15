@@ -1,7 +1,8 @@
 // Einstellungen: liegen im HA-Benutzer (gelten auf allen Geräten), eine Kopie auf dem Gerät für den Start ohne Netz.
 const KEY = 'funker.settings';
 const USER_KEY = 'funker_settings';
-const FIELDS = ['list', 'notify', 'stt', 'lang'];
+const FIELDS = ['list', 'stt', 'lang'];
+export const MAX_CHANNELS = 3;
 let current = read();
 const listeners = new Set();
 
@@ -14,9 +15,22 @@ function read() {
   }
 }
 
-function clean(raw) {
+// Empfänger: bis zu drei notify-Entitäten, jede mit eigenem Namen. Früher gab es nur "notify", das wird übernommen.
+function cleanChannels(raw) {
+  const list = Array.isArray(raw?.channels) ? raw.channels : typeof raw?.notify === 'string' && raw.notify ? [{ entity: raw.notify, name: '' }] : [];
+  const out = [];
+  for (const c of list) {
+    if (typeof c?.entity !== 'string' || !c.entity.startsWith('notify.') || out.some((o) => o.entity === c.entity)) continue;
+    out.push({ entity: c.entity, name: typeof c.name === 'string' ? c.name.trim().slice(0, 24) : '' });
+    if (out.length === MAX_CHANNELS) break;
+  }
+  return out;
+}
+
+export function clean(raw) {
   const out = {};
   for (const f of FIELDS) out[f] = typeof raw?.[f] === 'string' && raw[f] ? raw[f] : null;
+  out.channels = cleanChannels(raw);
   return out;
 }
 
@@ -26,7 +40,19 @@ function persist() {
 }
 
 export const getSettings = () => current;
-export const isConfigured = (s = current) => Boolean(s.list && s.notify && s.stt);
+export const isConfigured = (s = current) => Boolean(s.list && s.channels.length && s.stt);
+
+// Welcher Empfänger auf der Startseite gewählt ist, merkt sich nur dieses Gerät
+const CHANNEL_KEY = 'funker.channel';
+export function currentChannel(s = current) {
+  let chosen = null;
+  try { chosen = localStorage.getItem(CHANNEL_KEY); } catch { /* egal */ }
+  return s.channels.find((c) => c.entity === chosen) ?? s.channels[0] ?? null;
+}
+export function chooseChannel(entity) {
+  try { localStorage.setItem(CHANNEL_KEY, entity); } catch { /* egal */ }
+  for (const l of listeners) l(current);
+}
 export const onSettings = (fn) => { listeners.add(fn); return () => listeners.delete(fn); };
 
 export function setSettings(patch) {

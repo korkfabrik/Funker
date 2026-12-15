@@ -4,7 +4,7 @@ import { Pipeline } from './pipeline.js';
 import { Mic } from './mic.js';
 import { LANG, t, formatDateTime, formatDuration, formatTime, formatDay } from './i18n.js';
 import { h, toast, openSheet } from './ui.js';
-import { getSettings, setSettings, isConfigured, loadRemote, saveRemote, onSettings } from './settings.js';
+import { getSettings, setSettings, isConfigured, loadRemote, saveRemote, onSettings, currentChannel, chooseChannel, MAX_CHANNELS } from './settings.js';
 import { encode, decode, describe, markSent, sameNote, isExpired, ARCHIVE_DAYS } from './notes.js';
 import { buildMail } from './mail.js';
 import { APP_VERSION } from './version.js';
@@ -56,6 +56,23 @@ const sttLang = () => getSettings().lang || (LANG === 'de' ? 'de-DE' : 'en-GB');
 const entityName = (id) => S.entities.find((e) => e.entity_id === id)?.attributes?.friendly_name ?? id ?? '';
 const entitiesOf = (domain) => S.entities.filter((e) => e.entity_id.startsWith(`${domain}.`))
   .sort((a, b) => entityName(a.entity_id).localeCompare(entityName(b.entity_id)));
+
+const channelName = (c) => c?.name || entityName(c?.entity);
+
+// Rückfrage als Fenster von unten. danger: der Knopf ist rot (nicht rückgängig zu machen).
+function confirmSheet({ title, text, ok, danger = false }) {
+  return new Promise((resolve) => {
+    let answer = false;
+    const sheet = openSheet({
+      title,
+      onClose: () => resolve(answer),
+      content: h('div', { class: 'stack' }, h('p', {}, text),
+        h('div', { class: 'btn-row' },
+          h('button', { class: 'btn', type: 'button', id: 'confirmCancel', onclick: () => sheet.close() }, t('common.cancel')),
+          h('button', { class: `btn ${danger ? 'danger-fill' : 'primary'}`, type: 'button', id: 'confirmOk', onclick: () => { answer = true; sheet.close(); } }, ok))),
+    });
+  });
+}
 
 /* ---------- Notizen aus HA ---------- */
 
@@ -180,21 +197,22 @@ function askSend() {
   const sheet = openSheet({
     title: t('send.title'),
     content: h('div', { class: 'stack' },
-      h('p', {}, t('send.confirm', { n: notes.length, to: entityName(getSettings().notify) })),
+      h('p', {}, t('send.confirm', { n: notes.length, to: channelName(currentChannel()) })),
       failedCount() ? h('p', { class: 'muted' }, t('send.failedLeft', { n: failedCount() })) : null,
       h('div', { class: 'btn-row' },
-        h('button', { class: 'btn', type: 'button', onclick: () => sheet.close() }, t('common.cancel')),
+        h('button', { class: 'btn', type: 'button', id: 'confirmCancel', onclick: () => sheet.close() }, t('common.cancel')),
         h('button', { class: 'btn primary', type: 'button', id: 'confirmSend', onclick: () => { sheet.close(); doSend(notes); } }, t('send.go'))),
     ),
   });
 }
 
 async function doSend(notes) {
+  const channel = currentChannel();
   S.sending = true;
   renderDock();
   const mail = buildMail(notes, mailFormat);
   try {
-    await ha.call('notify', 'send_message', { title: mail.title, message: mail.message }, getSettings().notify);
+    await ha.call('notify', 'send_message', { title: mail.title, message: mail.message }, channel.entity);
   } catch (err) {
     S.sending = false;
     renderDock();
@@ -208,7 +226,7 @@ async function doSend(notes) {
   S.raw = applyDone(S.raw);
   S.sending = false;
   render();
-  toast(t('send.ok', { n: mail.count }));
+  toast(t('send.ok', { n: mail.count, to: channelName(channel) }));
   const failed = await markDone(notes.map((note) => ({ note, at })));
   const ok = uids.filter((uid) => !failed.some((f) => f.note.uid === uid));
   writeDone(readDone().filter((d) => !ok.includes(d.uid)));
@@ -329,6 +347,17 @@ function renderNotes() {
 function renderDock() {
   const open = openNotes().filter((n) => !n.tmp).length;
   const pending = pendingList().filter((n) => n.status !== 'error').length;
+  const { channels } = getSettings();
+  const pick = $('channels');
+  pick.hidden = channels.length < 2 || S.view === 'archive';
+  pick.setAttribute('aria-label', t('send.target'));
+  if (!pick.hidden) {
+    const cur = currentChannel();
+    pick.replaceChildren(...channels.map((c) => h('button', {
+      class: 'chip', type: 'button', 'aria-pressed': String(c.entity === cur.entity), 'data-entity': c.entity,
+      onclick: () => chooseChannel(c.entity),
+    }, channelName(c))));
+  }
   const send = $('sendBtn');
   $('sendLabel').textContent = S.sending ? t('send.sending') : open ? t('send.button', { n: open }) : t('send.go');
   send.disabled = S.sending || open === 0;
@@ -380,7 +409,13 @@ function openNote(n) {
 function openPending(n) {
   const buttons = [];
   if (n.status === 'error') buttons.push(h('button', { class: 'btn primary', type: 'button', onclick: () => { sheet.close(); pipeline.retry(n.id); } }, t('card.retry')));
-  buttons.push(h('button', { class: 'btn danger', type: 'button', onclick: async () => { sheet.close(); await pipeline.discard(n.id); render(); } }, t('card.discard')));
+  buttons.push(h('button', { class: 'btn danger', type: 'button', id: 'discardBtn', onclick: async () => {
+    sheet.close();
+    // Die Aufnahme ist danach weg, ohne Rückgängig
+    if (!(await confirmSheet({ title: t('card.discardTitle'), text: t('card.discardConfirm'), ok: t('card.discard'), danger: true }))) return;
+    await pipeline.discard(n.id);
+    render();
+  } }, t('card.discard')));
   const sheet = openSheet({
     title: `${when(n.startedAt)} · ${formatDuration(n.duration)}`,
     content: h('div', { class: 'stack' }, h('p', {}, n.text || t(STATUS_TEXT[n.status])), h('p', { class: 'muted' }, t('card.pendingHint')), h('div', { class: 'btn-row' }, buttons)),
@@ -521,6 +556,8 @@ window.addEventListener('offline', () => render());
 
 /* ---------- Einstellungen ---------- */
 
+const section = (title, ...kids) => h('section', { class: 'set-section' }, h('h3', {}, title), ...kids);
+
 function field(label, control, hint) {
   return h('label', { class: 'field' }, h('span', { class: 'field-label' }, label), control, hint ? h('span', { class: 'field-hint' }, hint) : null);
 }
@@ -542,9 +579,15 @@ async function openSettings({ setup = false } = {}) {
   list.addEventListener('change', syncName);
   syncName();
 
-  const notify = h('select', { class: 'field-input', id: 'setNotify' },
-    option('', t('settings.choose'), !cur.notify),
-    entitiesOf('notify').map((e) => option(e.entity_id, `${entityName(e.entity_id)} (${e.entity_id})`, e.entity_id === cur.notify)));
+  // Bis zu drei Empfänger, je Name und notify-Entität. Der erste ist Pflicht.
+  const channelRows = Array.from({ length: MAX_CHANNELS }, (_, i) => {
+    const c = cur.channels[i];
+    const sel = h('select', { class: 'field-input', id: `setNotify${i}`, 'aria-label': t('settings.channel', { n: i + 1 }) },
+      option('', i === 0 ? t('settings.choose') : t('settings.channelNone'), !c),
+      entitiesOf('notify').map((e) => option(e.entity_id, `${entityName(e.entity_id)} (${e.entity_id})`, e.entity_id === c?.entity)));
+    const nm = h('input', { class: 'field-input', id: `setNotifyName${i}`, type: 'text', maxlength: '24', value: c?.name ?? '', placeholder: t('settings.channelNamePh'), 'aria-label': t('settings.channelName', { n: i + 1 }), autocapitalize: 'sentences' });
+    return { sel, nm, el: h('div', { class: 'channel' }, h('span', { class: 'channel-no', 'aria-hidden': 'true' }, String(i + 1)), h('div', { class: 'channel-fields' }, nm, sel)) };
+  });
 
   const sttSel = h('select', { class: 'field-input', id: 'setStt' },
     entitiesOf('stt').map((e) => option(e.entity_id, entityName(e.entity_id), e.entity_id === (cur.stt ?? cloud?.entity_id))));
@@ -563,7 +606,12 @@ async function openSettings({ setup = false } = {}) {
   const fail = (msg) => { error.textContent = msg; error.hidden = false; };
   const save = h('button', { class: 'btn primary', type: 'button', id: 'setSave', disabled: !ha.online, onclick: async () => {
     error.hidden = true;
-    if (!notify.value) return fail(t('settings.needNotify'));
+    const channels = channelRows.filter((r) => r.sel.value).map((r) => ({ entity: r.sel.value, name: r.nm.value.trim() }));
+    if (!channels.length) return fail(t('settings.needNotify'));
+    // Liste wechseln, obwohl noch Notizen offen sind: die bleiben in der alten Liste
+    const openCount = openNotes().filter((n) => !n.tmp).length;
+    if (!setup && cur.list && list.value !== cur.list && openCount
+      && !(await confirmSheet({ title: t('settings.listChangeTitle'), text: t('settings.listChangeConfirm', { n: openCount }), ok: t('settings.listChangeGo') }))) return;
     if (!sttSel.value) return fail(t('settings.needStt'));
     save.disabled = true;
     try {
@@ -574,7 +622,7 @@ async function openSettings({ setup = false } = {}) {
         listId = await findNewList(wanted);
         if (!listId) throw new Error(t('settings.listMissing'));
       }
-      setSettings({ list: listId, notify: notify.value, stt: sttSel.value, lang: lang.value });
+      setSettings({ list: listId, channels, stt: sttSel.value, lang: lang.value });
       await saveRemote(ha).catch(() => {});
       if (listId !== cur.list) { S.raw = []; S.cleaned = false; }
       sheet.close();
@@ -586,7 +634,9 @@ async function openSettings({ setup = false } = {}) {
       save.disabled = false;
     }
   } }, t('settings.save'));
-  const logout = h('button', { class: 'btn', type: 'button', onclick: () => { if (confirm(t('settings.logoutConfirm'))) ha.logout(); } }, t('settings.logout'));
+  const logout = h('button', { class: 'btn danger', type: 'button', id: 'logoutBtn', onclick: async () => {
+    if (await confirmSheet({ title: t('settings.logout'), text: t('settings.logoutConfirm'), ok: t('settings.logout'), danger: true })) ha.logout();
+  } }, t('settings.logout'));
 
   const state = !navigator.onLine ? 'offline' : ha.status;
   const info = h('div', { class: 'info' },
@@ -605,14 +655,21 @@ async function openSettings({ setup = false } = {}) {
       setup ? h('p', {}, t('setup.intro')) : null,
       setup ? null : info,
       ha.online ? null : h('p', { class: 'form-error' }, t('error.offline')),
-      field(t('settings.list'), list, t('settings.listHint')), nameField,
-      field(t('settings.notify'), notify, t('settings.notifyHint')),
-      field(t('settings.stt'), sttSel),
-      field(t('settings.lang'), lang),
+      section(t('settings.sectionNotes'),
+        field(t('settings.list'), list, t('settings.listHint')), nameField),
+      section(t('settings.sectionSend'),
+        h('p', { class: 'field-hint' }, t('settings.channelsHint')),
+        channelRows.map((r) => r.el)),
+      section(t('settings.sectionStt'),
+        field(t('settings.stt'), sttSel),
+        field(t('settings.lang'), lang)),
       error,
-      h('div', { class: 'btn-row' }, save, setup ? null : logout),
-      setup ? null : h('div', { class: 'field' }, h('span', { class: 'field-label' }, t('settings.theme')), h('div', { class: 'seg', role: 'group' }, themeBtns)),
-      setup ? null : field(t('settings.repair'), clearCache, t('settings.clearCacheHint'))),
+      save,
+      setup ? null : section(t('settings.sectionLook'),
+        h('div', { class: 'seg', role: 'group', 'aria-label': t('settings.theme') }, themeBtns)),
+      setup ? null : section(t('settings.sectionDevice'),
+        field(t('settings.repair'), clearCache, t('settings.clearCacheHint')),
+        h('div', { class: 'field' }, logout, h('span', { class: 'field-hint' }, t('settings.logoutHint'))))),
   });
 }
 
@@ -663,7 +720,7 @@ onSettings(() => render());
 
 async function start() {
   render();
-  initUpdate((reload) => toast(t('update.available'), { action: t('update.reload'), onAction: reload, ms: 600000 }));
+  initUpdate((reload, version) => toast(version ? t('update.availableVersion', { v: version }) : t('update.available'), { action: t('update.reload'), onAction: reload, ms: 600000 }));
   await pipeline.init();
   autoOpenMic();
   render();
