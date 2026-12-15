@@ -3,6 +3,8 @@
   --accent: #2E2463; --on-accent: #F6F4FC; --soft: #D9D2F5;
   --rec: #C62D3A; --rec-soft: #F4C9CD; --ok: #1E7A4E; --warn: #9A5B00; --danger: #B3261E;
   --radius: 10px;
+  /* Abstand oben: unter der weichen Kante, die iOS unter die Statusleiste legt */
+  --top-pad: max(30px, calc(env(safe-area-inset-top) + 22px));
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -25,7 +27,7 @@ button, select, textarea, input { font: inherit; color: inherit; }
 button { cursor: pointer; }
 button:focus-visible, select:focus-visible, textarea:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-.top { display: flex; align-items: center; gap: 10px; padding: max(10px, env(safe-area-inset-top)) 16px 6px; }
+.top { display: flex; align-items: center; gap: 10px; padding: var(--top-pad) 16px 6px; }
 .top h1 { margin: 0; font-size: 22px; flex: 1; display: flex; align-items: center; gap: 10px; }
 .logo { width: 32px; height: 32px; flex: none; display: block; }
 .status { font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
@@ -106,7 +108,7 @@ button:focus-visible, select:focus-visible, textarea:focus-visible, input:focus-
 .btn:disabled { opacity: .45; }
 
 .toast {
-  position: fixed; left: 16px; right: 16px; top: calc(max(10px, env(safe-area-inset-top)) + 52px); z-index: 50; max-width: 608px; margin: 0 auto;
+  position: fixed; left: 16px; right: 16px; top: calc(var(--top-pad) + 52px); z-index: 50; max-width: 608px; margin: 0 auto;
   background: var(--text); color: var(--bg); border-radius: var(--radius); padding: 12px 14px; display: flex; align-items: center; gap: 12px;
   opacity: 0; transform: translateY(-8px); transition: opacity .2s, transform .2s; pointer-events: none;
 }

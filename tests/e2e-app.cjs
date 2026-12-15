@@ -54,6 +54,7 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
   assert.equal(await page.evaluate(() => getComputedStyle(document.body).overflow), 'hidden', 'Seite scrollt nicht');
   assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById('notes')).overflowY), 'auto', 'Liste scrollt');
   assert.equal(await page.evaluate(() => document.querySelector('.top .logo').tagName), 'svg', 'Logo als SVG');
+  assert.ok(await page.evaluate(() => document.querySelector('.top .logo').getBoundingClientRect().top >= 30), 'Kopfzeile unter der Kante der Statusleiste');
   ok('Start: verbunden, Mikrofon offen, leere Liste, Senden gesperrt');
 
   await holdFor(page, 2500);
