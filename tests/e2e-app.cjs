@@ -49,7 +49,7 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
   await ready(page);
   assert.ok(!page.url().includes('auth_callback'));
   assert.match(await page.textContent('#notes'), /Noch keine Notizen/);
-  assert.equal((await page.textContent('#sendBtn')).trim(), 'Senden (0)');
+  assert.equal((await page.textContent('#sendBtn')).trim(), 'Senden');
   assert.ok(await page.locator('#sendBtn').isDisabled());
   ok('Start: verbunden, Mikrofon offen, leere Liste, Senden gesperrt');
 
@@ -61,7 +61,7 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
   assert.match(items[0].due, /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/);
   assert.match(items[0].summary, /^\d\d\.\d\d\. \d\d:\d\d · Erkannt/);
   assert.equal(await cards(page).count(), 1);
-  assert.equal((await page.textContent('#sendBtn')).trim(), 'Senden (1)');
+  assert.equal((await page.textContent('#sendBtn')).trim(), '1 Notiz senden');
   const stt = await mock('stt-calls');
   assert.equal(stt.length, 1, JSON.stringify(stt) + JSON.stringify(warns));
   assert.equal(stt[0].header, 'format=wav; codec=pcm; sample_rate=16000; bit_rate=16; channel=1; language=de-DE');
@@ -93,7 +93,10 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
   // 4. Zweite Notiz, Senden mit Rückfrage
   await holdFor(page, 2200);
   await page.waitForFunction(() => document.querySelectorAll('#notes .card').length === 2 && !document.querySelector('#notes .card.pending'));
-  assert.equal((await page.textContent('#sendBtn')).trim(), 'Senden (2)');
+  assert.equal((await page.textContent('#sendBtn')).trim(), 'Alle 2 senden');
+  const order = await texts(page);
+  assert.match(order[0], /Angebot/, 'Zeitleiste: älteste oben');
+  assert.equal(await page.locator('#notes .tl-item .tl-time').count(), 2);
   await page.click('#sendBtn');
   await page.waitForSelector('#confirmSend');
   assert.match(await page.textContent('.sheet'), /2 Notizen an SharkX Work senden\?/);
@@ -111,15 +114,16 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
   assert.match(lines[2], /^Gesendet von Funker · 2 Notizen · 0:0\d Min\.$/);
   await page.waitForFunction(async () => (await (await fetch('/__mock/items')).json()).every((i) => i.status === 'completed'));
   for (const i of await mock('items')) assert.match(i.description, /\n\n🎙 \d+s · ✉ \d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/, 'Sendezeit im Eintrag');
-  assert.equal((await page.textContent('#sendBtn')).trim(), 'Senden (0)');
-  assert.equal((await page.textContent('#archiveBtn')).trim(), 'Gesendet (2)');
+  assert.equal((await page.textContent('#sendBtn')).trim(), 'Senden');
+  assert.equal(await page.getAttribute('#archiveBtn', 'aria-label'), 'Gesendet (2)');
+  assert.equal((await page.textContent('#archiveBtn')).trim(), '2');
   ok('Senden: Rückfrage, eine Mail, älteste zuerst, Fußzeile, Einträge erledigt');
 
   // 5. Archiv
   await page.click('#archiveBtn');
   await page.waitForFunction(() => document.querySelectorAll('#notes .card').length === 2);
   assert.match(await page.textContent('#notes'), /Gesendete Notizen der letzten 30 Tage/);
-  assert.equal((await page.textContent('#archiveBtn')).trim(), 'Zurück');
+  assert.equal(await page.getAttribute('#archiveBtn', 'aria-label'), 'Zurück');
   await page.screenshot({ path: `${SHOTS}/app-archive.png` });
   await page.click('#archiveBtn');
   assert.match(await page.textContent('#notes'), /Noch keine Notizen/);
@@ -228,7 +232,7 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
   ({ page, context } = await open('', { locale: 'en-GB' }));
   await page.waitForSelector('#hold.idle');
   assert.match(await page.textContent('#holdLabel'), /Hold and speak/);
-  assert.equal((await page.textContent('#sendBtn')).trim(), 'Send (0)');
+  assert.equal((await page.textContent('#sendBtn')).trim(), 'Send');
   assert.equal(await page.evaluate(() => document.documentElement.lang), 'en');
   assert.equal(await page.getAttribute('#settingsBtn', 'aria-label'), 'Settings');
   await context.close();
@@ -242,19 +246,19 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
   }
   ({ page, context } = await open());
   await ready(page);
-  await page.waitForFunction(() => document.getElementById('sendBtn').textContent.trim() === 'Senden (2)');
+  await page.waitForFunction(() => document.getElementById('sendBtn').textContent.trim() === 'Alle 2 senden');
   await fetch(`${BASE}/__mock/fail-service?service=update_item&n=2`);
   await page.click('#sendBtn');
   await page.click('#confirmSend');
   await page.waitForFunction(() => document.getElementById('toast').textContent.includes('beim nächsten Verbinden'));
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('funker.done')).length), 2);
-  assert.equal((await page.textContent('#sendBtn')).trim(), 'Senden (0)');
+  assert.equal((await page.textContent('#sendBtn')).trim(), 'Senden');
   await fetch(`${BASE}/__mock/drop?ms=800`);
   await page.waitForSelector('#status.offline, #status.connecting');
   await page.waitForSelector('#status.online', { timeout: 15000 });
   await page.waitForFunction(async () => (await (await fetch('/__mock/items')).json()).every((i) => i.status === 'completed'), null, { timeout: 10000 });
   await page.waitForFunction(() => JSON.parse(localStorage.getItem('funker.done') ?? '[]').length === 0);
-  assert.equal((await page.textContent('#sendBtn')).trim(), 'Senden (0)');
+  assert.equal((await page.textContent('#sendBtn')).trim(), 'Senden');
   for (const i of await mock('items')) assert.match(i.description, / · ✉ \d{4}-/);
   assert.equal((await mock('calls')).filter((c) => c.domain === 'notify').length, 1);
   await context.close();

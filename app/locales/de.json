@@ -20,7 +20,6 @@
   "card.retry": "Erneut versuchen",
   "card.discard": "Verwerfen",
   "card.pendingHint": "Die Aufnahme liegt auf diesem Gerät und wird umgewandelt, sobald es geht. Das Audio wird danach gelöscht.",
-  "send.button": "Senden ({n})",
   "send.sending": "Sende …",
   "send.title": "Notizen senden",
   "send.confirm_one": "1 Notiz an {to} senden?",
@@ -79,5 +78,9 @@
   "error.delete": "Löschen fehlgeschlagen: {msg}",
   "error.connect": "Keine Verbindung zu Home Assistant: {msg}",
   "update.available": "Neue Version verfügbar",
-  "update.reload": "Neu laden"
+  "update.reload": "Neu laden",
+  "send.button_one": "1 Notiz senden",
+  "send.button_other": "Alle {n} senden",
+  "card.duration": "{d} Min.",
+  "day.today": "Heute"
 }

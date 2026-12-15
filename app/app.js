@@ -256,24 +256,42 @@ function swipeable(el, onCommit) {
   return { consumed: () => { const was = swiped; swiped = false; return was; } };
 }
 
+// Ein Eintrag der Zeitleiste: Uhrzeit, Punkt an der Linie, die Karte mit dem Text
+const tlItem = (ms, cls, card) => h('div', { class: `tl-item${cls}` }, h('span', { class: 'tl-time' }, formatTime(ms)), h('span', { class: 'tl-rail', 'aria-hidden': 'true' }), card);
+const durText = (sec) => t('card.duration', { d: formatDuration(sec) });
+
 function noteCard(n, { swipe = true } = {}) {
   const card = h('button', { class: `card${n.tmp ? ' tmp' : ''}${n.sent ? ' sent' : ''}`, type: 'button', 'data-uid': n.uid },
-    h('span', { class: 'card-meta' }, h('span', {}, when(n.startedAt)), h('span', {}, formatDuration(n.duration))),
-    h('span', { class: 'card-text' }, n.text || '…'));
-  const sw = swipe && !n.tmp ? swipeable(card, () => removeNote(n)) : null;
+    h('span', { class: 'card-text' }, n.text || '…'),
+    h('span', { class: 'card-meta' }, durText(n.duration)));
+  const item = tlItem(n.startedAt, n.sent ? ' sent' : '', card);
+  const sw = swipe && !n.tmp ? swipeable(item, () => removeNote(n)) : null;
   card.addEventListener('click', () => { if (sw?.consumed() || n.tmp) return; openNote(n); });
-  return card;
+  return item;
 }
 
 const STATUS_TEXT = { transcribing: 'card.transcribing', waiting: 'card.waiting', saving: 'card.saving', error: 'card.error' };
 
 function pendingCard(n) {
   const card = h('button', { class: `card pending ${n.status}`, type: 'button', 'data-id': n.id },
-    h('span', { class: 'card-meta' }, h('span', {}, when(n.startedAt)), h('span', {}, formatDuration(n.duration))),
     n.text ? h('span', { class: 'card-text' }, n.text) : null,
-    h('span', { class: 'card-state' }, n.status === 'transcribing' || n.status === 'saving' ? h('span', { class: 'spin', 'aria-hidden': 'true' }) : null, t(STATUS_TEXT[n.status])));
+    h('span', { class: 'card-state' }, n.status === 'transcribing' || n.status === 'saving' ? h('span', { class: 'spin', 'aria-hidden': 'true' }) : null, t(STATUS_TEXT[n.status])),
+    n.duration ? h('span', { class: 'card-meta' }, durText(n.duration)) : null);
   card.addEventListener('click', () => openPending(n));
-  return card;
+  return tlItem(n.startedAt, ` pending ${n.status}`, card);
+}
+
+// Nach Tagen gruppieren. Ein Tag bekommt eine Überschrift, außer es ist nur heute.
+function byDay(entries, always) {
+  const groups = [];
+  for (const e of entries) {
+    const day = new Date(e.ms).toDateString();
+    if (groups.at(-1)?.day !== day) groups.push({ day, ms: e.ms, items: [] });
+    groups.at(-1).items.push(e.el);
+  }
+  const today = new Date().toDateString();
+  const heads = always || groups.length > 1 || groups[0]?.day !== today;
+  return groups.flatMap((g) => [heads ? h('h2', { class: 'day' }, g.day === today ? t('day.today') : formatDay(g.ms)) : null, h('div', { class: 'tl' }, g.items)].filter(Boolean));
 }
 
 function renderNotes() {
@@ -281,20 +299,15 @@ function renderNotes() {
   if (S.view === 'archive') {
     const sent = haNotes().filter((n) => n.sent).sort((a, b) => b.startedAt - a.startedAt);
     if (!sent.length) { box.replaceChildren(h('p', { class: 'empty' }, t('archive.empty', { d: ARCHIVE_DAYS }))); return; }
-    const groups = [];
-    for (const n of sent) {
-      const day = new Date(n.startedAt).toDateString();
-      if (groups.at(-1)?.day !== day) groups.push({ day, ms: n.startedAt, notes: [] });
-      groups.at(-1).notes.push(n);
-    }
     box.replaceChildren(h('p', { class: 'hint-top' }, t('archive.hint', { d: ARCHIVE_DAYS })),
-      ...groups.flatMap((g) => [h('h2', { class: 'day' }, formatDay(g.ms)), h('div', { class: 'grid' }, g.notes.map((n) => noteCard(n)))]));
+      ...byDay(sent.map((n) => ({ ms: n.startedAt, el: noteCard(n) })), true));
     return;
   }
+  // Älteste oben, die neueste direkt über der Taste
   const cards = [
     ...pendingList().map((n) => ({ ms: n.startedAt, el: pendingCard(n) })),
     ...openNotes().map((n) => ({ ms: n.startedAt, el: noteCard(n) })),
-  ].sort((a, b) => b.ms - a.ms);
+  ].sort((a, b) => a.ms - b.ms);
   const setup = !isConfigured()
     ? h('button', { class: 'card setup', type: 'button', onclick: () => openSettings({ setup: true }) }, h('strong', {}, t('setup.title')), h('span', {}, t('setup.hint')))
     : null;
@@ -302,17 +315,24 @@ function renderNotes() {
     box.replaceChildren(...[setup, h('p', { class: 'empty' }, t('notes.empty'))].filter(Boolean));
     return;
   }
-  box.replaceChildren(...[setup, h('div', { class: 'grid' }, cards.map((c) => c.el))].filter(Boolean));
+  const grew = cards.length > (S.shown ?? 0);
+  S.shown = cards.length;
+  box.replaceChildren(...[setup, ...byDay(cards, false)].filter(Boolean));
+  if (grew) box.scrollTop = box.scrollHeight;
 }
 
 function renderDock() {
   const open = openNotes().filter((n) => !n.tmp).length;
   const pending = pendingList().filter((n) => n.status !== 'error').length;
   const send = $('sendBtn');
-  send.textContent = S.sending ? t('send.sending') : t('send.button', { n: open });
+  $('sendLabel').textContent = S.sending ? t('send.sending') : open ? t('send.button', { n: open }) : t('send.go');
   send.disabled = S.sending || open === 0;
   const archived = haNotes().filter((n) => n.sent).length;
-  $('archiveBtn').textContent = S.view === 'archive' ? t('archive.back') : t('archive.button', { n: archived });
+  const back = S.view === 'archive';
+  const arch = $('archiveBtn');
+  arch.classList.toggle('back', back);
+  arch.setAttribute('aria-label', back ? t('archive.back') : t('archive.button', { n: archived }));
+  $('archiveCount').textContent = back || !archived ? '' : String(archived);
   const hint = $('hint');
   hint.hidden = pending === 0;
   hint.textContent = pending ? t('hint.pending', { n: pending }) : '';

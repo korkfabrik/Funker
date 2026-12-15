@@ -20,7 +20,6 @@
   "card.retry": "Try again",
   "card.discard": "Discard",
   "card.pendingHint": "The recording is on this device and will be converted as soon as possible. The audio is deleted afterwards.",
-  "send.button": "Send ({n})",
   "send.sending": "Sending …",
   "send.title": "Send notes",
   "send.confirm_one": "Send 1 note to {to}?",
@@ -79,5 +78,9 @@
   "error.delete": "Deleting failed: {msg}",
   "error.connect": "No connection to Home Assistant: {msg}",
   "update.available": "New version available",
-  "update.reload": "Reload"
+  "update.reload": "Reload",
+  "send.button_one": "Send 1 note",
+  "send.button_other": "Send all {n}",
+  "card.duration": "{d} min",
+  "day.today": "Today"
 }
