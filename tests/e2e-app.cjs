@@ -133,8 +133,22 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
   assert.ok((await mock('items')).every((i) => / · ✉ [\d-]+ [\d:]+ · SharkX Work$/.test(i.description)), 'Empfänger in HA');
   assert.equal(await page.getAttribute('#archiveBtn', 'aria-label'), 'Zurück');
   await page.screenshot({ path: `${SHOTS}/app-archive.png` });
+  assert.match(page.url(), /#\/archiv$/);
+  // Detailansicht zeigt dasselbe Badge
+  await page.click('#notes .card');
+  await page.waitForSelector('.sheet-root.open .sent-line .sent-to');
+  assert.equal(await page.textContent('.sheet-root.open .sent-to'), 'SharkX Work');
+  assert.match(await page.textContent('.sheet-root.open .sent-line'), /^Gesendet \d\d:\d\d/);
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.querySelector('.sheet-root'));
+  // Zurück-Taste des Geräts: zu den Notizen, nicht aus der App
+  await page.goBack();
+  await page.waitForFunction(() => /Noch keine Notizen/.test(document.getElementById('notes').textContent));
+  assert.ok(page.url().endsWith('/local/funker/index.html'), page.url());
+  await page.goForward();
+  await page.waitForFunction(() => /Gesendete Notizen/.test(document.getElementById('notes').textContent));
   await page.click('#archiveBtn');
-  assert.match(await page.textContent('#notes'), /Noch keine Notizen/);
+  await page.waitForFunction(() => /Noch keine Notizen/.test(document.getElementById('notes').textContent));
   ok('Archiv zeigt die zwei gesendeten Notizen, Zurück leert die Hauptansicht');
   await context.close();
 

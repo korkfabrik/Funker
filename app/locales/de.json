@@ -142,5 +142,7 @@
   "backup.downloadHint": "JSON-Datei mit Liste, Empfängern und Spracherkennung",
   "backup.importHint": "Ersetzt die jetzigen Einstellungen",
   "setup.channelHint": "Weitere Empfänger später in den Einstellungen.",
-  "card.sentTo": "Gesendet an {to}"
+  "card.sentTo": "Gesendet an {to}",
+  "edit.sentAt": "Gesendet {at}",
+  "edit.sent": "Gesendet"
 }

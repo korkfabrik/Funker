@@ -142,5 +142,7 @@
   "backup.downloadHint": "JSON file with list, recipients and speech recognition",
   "backup.importHint": "Replaces the current settings",
   "setup.channelHint": "Add more recipients later in the settings.",
-  "card.sentTo": "Sent to {to}"
+  "card.sentTo": "Sent to {to}",
+  "edit.sentAt": "Sent {at}",
+  "edit.sent": "Sent"
 }

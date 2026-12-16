@@ -228,3 +228,4 @@ button:focus-visible, select:focus-visible, textarea:focus-visible, input:focus-
 :root[data-theme=dark] .sent-to.c1 { background: #3A3170; color: #E4DEFF; }
 :root[data-theme=dark] .sent-to.c2 { background: #1E4D34; color: #CDEFD9; }
 :root[data-theme=dark] .sent-to.c3 { background: #5C3A00; color: #FFDDB0; }
+.sent-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0; }

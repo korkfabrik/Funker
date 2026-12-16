@@ -512,9 +512,13 @@ function openNote(n) {
     try { await navigator.clipboard.writeText(text.value); toast(t('edit.copied')); } catch { text.select(); }
   } }, t('edit.copy'));
   const del = h('button', { class: 'btn danger', type: 'button', onclick: () => { sheet.close(); removeNote(n); } }, t('edit.delete'));
+  // Gesendet: an wen und wann, mit demselben Badge wie im Archiv
+  const sentLine = n.sent && (n.sentTo || n.sentAt)
+    ? h('p', { class: 'sent-line' }, h('span', { class: 'muted' }, n.sentAt ? t('edit.sentAt', { at: when(n.sentAt) }) : t('edit.sent')), n.sentTo ? sentBadge(n.sentTo) : null)
+    : null;
   const sheet = openSheet({
     title: `${when(n.startedAt)} · ${formatDuration(n.duration)}`,
-    content: h('div', { class: 'stack' }, text, h('div', { class: 'btn-row' }, n.sent ? null : save, copy, del)),
+    content: h('div', { class: 'stack' }, sentLine, text, h('div', { class: 'btn-row' }, n.sent ? null : save, copy, del)),
   });
 }
 
@@ -748,7 +752,9 @@ async function createList(wanted) {
 /* ---------- Seiten: Notizen und Einstellungen ---------- */
 
 const SETTINGS_RE = /^#\/einstellungen(?:\/([a-z]+))?$/;
+// Archiv mit eigener Adresse, damit die Zurück-Taste von Android zu den Notizen führt statt die App zu schließen
 const routeOf = () => {
+  if (location.hash === '#/archiv') return { settings: false, page: null, archive: true };
   const m = location.hash.match(SETTINGS_RE);
   return m && (!m[1] || SETTINGS_PAGES.includes(m[1])) ? { settings: true, page: m[1] ?? null } : { settings: false, page: null };
 };
@@ -775,7 +781,12 @@ function showRoute(force = false) {
   document.querySelector('.app').classList.toggle('in-settings', route.settings);
   $('settingsView').hidden = !route.settings;
   $('viewTitle').textContent = route.settings ? pageTitle(route.page) : '';
-  if (!route.settings) { render(); return; }
+  if (!route.settings) {
+    const view = route.archive ? 'archive' : 'main';
+    if (view !== S.view) { S.view = view; $('notes').scrollTop = 0; }
+    render();
+    return;
+  }
   renderSettingsView($('settingsView'), route.page, settingsCtx);
   // Auswahlfelder brauchen frische Entitäten aus HA
   if (ha.online && !route.page) {
@@ -891,7 +902,7 @@ $('backBtn').setAttribute('aria-label', t('common.back'));
 $('settingsBtn').setAttribute('aria-label', t('settings.title'));
 document.documentElement.lang = LANG;
 $('sendBtn').addEventListener('click', askSend);
-$('archiveBtn').addEventListener('click', () => { S.view = S.view === 'archive' ? 'main' : 'archive'; $('notes').scrollTop = 0; render(); });
+$('archiveBtn').addEventListener('click', () => { if (S.view === 'archive') goUp(); else navigate('#/archiv'); });
 onSettings(() => render());
 
 async function start() {

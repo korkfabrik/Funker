@@ -32,7 +32,8 @@ Unterwegs Gedanken einsprechen, ohne zu tippen. Funker wandelt jede Aufnahme üb
 | Senden | Direkt aus der App: `notify.send_message` an die gewählte Entität (bei Stephan `notify.sharkx_work`). Erst nach Erfolg werden die Einträge erledigt |
 | Empfänger | Bis zu drei `notify`-Entitäten mit eigenem Namen, Reihenfolge per Pfeil. Bei mehr als einem Schnellwahl über "Senden" in dieser Reihenfolge. Der erste ist vorgewählt, die Wahl merkt sich jedes Gerät |
 | Android-Leiste unten | Farbe aus `manifest.json`: `theme_color` hell, `user_preferences.color_scheme_dark` dunkel. Chrome übernimmt Änderungen am Manifest erst nach bis zu einem Tag |
-| Gesendet an | Beim Senden kommt der Empfänger in die Fußzeile des Eintrags (`🎙 4s · ✉ 2026-12-16 09:15:00 · Arbeit`). Im Archiv steht er als Badge unten rechts, Farbe nach Empfänger 1, 2, 3. Ältere Notizen ohne Empfänger zeigen kein Badge |
+| Gesendet an | Beim Senden kommt der Empfänger in die Fußzeile des Eintrags (`🎙 4s · ✉ 2026-12-16 09:15:00 · Arbeit`). Im Archiv steht er als Badge unten rechts, in der Detailansicht oben mit der Sendezeit. Farbe nach Empfänger 1, 2, 3. Ältere Notizen ohne Empfänger zeigen kein Badge |
+| Archiv | Eigene Adresse `#/archiv`. Die Zurück-Taste von Android führt zu den Notizen und schließt die App nicht |
 | Rot und Rückfrage | Abmelden und Aufnahme verwerfen sind rot und fragen nach. Liste wechseln fragt nach, wenn offene Notizen da sind. Löschen per Wischen hat Rückgängig |
 | Update-Hinweis | Nennt die neue Version, wie bei Merker |
 | Ohne Netz | Aufnehmen geht immer. Umgewandelt wird, sobald Verbindung besteht. "Senden" ohne Netz oder während noch umgewandelt wird plant das Senden: raus geht alles, was bis dahin aufgenommen war. Der Plan lässt sich aufheben |
