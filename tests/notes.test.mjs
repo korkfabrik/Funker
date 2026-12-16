@@ -70,6 +70,22 @@ console.log('OK   Mail: älteste zuerst, Leeres übersprungen, Fußzeile mit Sum
   console.log('OK   Archiv zählt ab dem Senden');
 }
 
+// Empfänger in der Fußzeile: mit Namen, ältere Notizen ohne
+{
+  const { markSent, decode: dec, describe: desc } = await import('../app/notes.js');
+  const raw = { uid: 'y', description: desc({ text: 'Text · mit Punkt', duration: 7 }), due: '2026-12-16 09:00:00', status: 'needs_action' };
+  const at = Date.parse('2026-12-16T09:15:00');
+  const sent = markSent(dec(raw), at, 'Arbeit');
+  assert.match(sent.description, /\n\n🎙 7s · ✉ 2026-12-16 09:15:00 · Arbeit$/);
+  const note = dec({ ...raw, ...sent });
+  assert.equal(note.text, 'Text · mit Punkt');
+  assert.equal(note.sentTo, 'Arbeit');
+  assert.equal(note.sentAt, at);
+  assert.equal(dec({ ...raw, description: 'Alt\n\n🎙 3s · ✉ 2026-12-01 10:00:00' }).sentTo, null, 'ältere Notiz ohne Empfänger');
+  assert.match(markSent(dec(raw), at, 'Zwei\nZeilen').description, / · Zwei Zeilen$/, 'Name einzeilig');
+  console.log('OK   Empfänger in der Fußzeile gespeichert und gelesen');
+}
+
 // Dauer: erst runden, dann teilen
 {
   globalThis.fetch = async () => ({ json: async () => ({}) });

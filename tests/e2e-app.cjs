@@ -118,7 +118,7 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
   assert.match(lines[1], /\nErkannt \d\.\d Sekunden\.$/);
   assert.match(lines[2], /^Gesendet von Funker · 2 Notizen · 0:0\d Min\.$/);
   await page.waitForFunction(async () => (await (await fetch('/__mock/items')).json()).every((i) => i.status === 'completed'));
-  for (const i of await mock('items')) assert.match(i.description, /\n\n🎙 \d+s · ✉ \d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/, 'Sendezeit im Eintrag');
+  for (const i of await mock('items')) assert.match(i.description, /\n\n🎙 \d+s · ✉ \d{4}-\d\d-\d\d \d\d:\d\d:\d\d · SharkX Work$/, 'Sendezeit und Empfänger im Eintrag');
   assert.equal((await page.textContent('#sendBtn')).trim(), 'Senden');
   assert.equal(await page.getAttribute('#archiveBtn', 'aria-label'), 'Gesendet (2)');
   assert.equal((await page.textContent('#archiveBtn')).trim(), '2');
@@ -128,6 +128,9 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
   await page.click('#archiveBtn');
   await page.waitForFunction(() => document.querySelectorAll('#notes .card').length === 2);
   assert.match(await page.textContent('#notes'), /Gesendete Notizen der letzten 30 Tage/);
+  // Badge unten rechts: an wen gesendet, auch in HA festgehalten
+  assert.deepEqual(await page.$$eval('#notes .card .sent-to', (els) => els.map((e) => [e.textContent, e.className])), [['SharkX Work', 'sent-to c1'], ['SharkX Work', 'sent-to c1']]);
+  assert.ok((await mock('items')).every((i) => / · ✉ [\d-]+ [\d:]+ · SharkX Work$/.test(i.description)), 'Empfänger in HA');
   assert.equal(await page.getAttribute('#archiveBtn', 'aria-label'), 'Zurück');
   await page.screenshot({ path: `${SHOTS}/app-archive.png` });
   await page.click('#archiveBtn');

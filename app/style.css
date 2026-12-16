@@ -213,3 +213,18 @@ button:focus-visible, select:focus-visible, textarea:focus-visible, input:focus-
 }
 :root[data-theme=dark] .menu-row.is-action .menu-icon { background: #5C3A00; color: #FFDDB0; }
 :root[data-theme=dark] .menu-row.is-danger .menu-icon { background: #8C1D18; color: #FFDAD6; }
+
+/* Gesendet an: kleines Badge unten rechts auf der Karte im Archiv. Farbe nach Empfänger 1, 2, 3. */
+.card-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sent-to { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 600; line-height: 1; padding: 4px 8px; border-radius: 6px; background: var(--soft); color: var(--soft-text); }
+.sent-to.c1 { background: #DCD6FA; color: #2E2463; }
+.sent-to.c2 { background: #CDEFD9; color: #12452B; }
+.sent-to.c3 { background: #FFE0B2; color: #4A2800; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme=light]) .sent-to.c1 { background: #3A3170; color: #E4DEFF; }
+  :root:not([data-theme=light]) .sent-to.c2 { background: #1E4D34; color: #CDEFD9; }
+  :root:not([data-theme=light]) .sent-to.c3 { background: #5C3A00; color: #FFDDB0; }
+}
+:root[data-theme=dark] .sent-to.c1 { background: #3A3170; color: #E4DEFF; }
+:root[data-theme=dark] .sent-to.c2 { background: #1E4D34; color: #CDEFD9; }
+:root[data-theme=dark] .sent-to.c3 { background: #5C3A00; color: #FFDDB0; }

@@ -1,9 +1,10 @@
 // Notizen in einer To-do-Liste von Home Assistant.
 // Titel: Datum, Uhrzeit und erste Worte. Beschreibung: der Text und als letzte Zeile die Dauer,
-// nach dem Senden auch der Sendezeitpunkt. Fälligkeit: Aufnahmezeitpunkt.
+// nach dem Senden auch der Sendezeitpunkt und der Empfänger. Fälligkeit: Aufnahmezeitpunkt.
 // Offen = noch nicht gesendet, erledigt = Archiv.
 export const ARCHIVE_DAYS = 30;
-const TRAILER = /\n\n🎙 (\d+)s(?: · ✉ (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d))?$/;
+// 🎙 4s · ✉ 2026-12-16 09:15:00 · Arbeit (Empfänger erst ab 0.10, davor fehlt er)
+const TRAILER = /\n\n🎙 (\d+)s(?: · ✉ (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)(?: · ([^\n]+))?)?$/;
 
 const pad = (n) => String(n).padStart(2, '0');
 
@@ -29,8 +30,12 @@ export function title(startedAt, text) {
   return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}. ${pad(d.getHours())}:${pad(d.getMinutes())} · ${head}`;
 }
 
-export function describe({ text, duration, sentAt = null }) {
-  const sent = sentAt ? ` · ✉ ${dueString(sentAt)}` : '';
+// Name des Empfängers einzeilig und kurz, damit die Fußzeile lesbar bleibt
+const cleanTo = (to) => String(to ?? '').replace(/\s+/g, ' ').trim().slice(0, 40);
+
+export function describe({ text, duration, sentAt = null, sentTo = null }) {
+  const to = cleanTo(sentTo);
+  const sent = sentAt ? ` · ✉ ${dueString(sentAt)}${to ? ` · ${to}` : ''}` : '';
   return `${text}\n\n🎙 ${Math.max(1, Math.round(duration))}s${sent}`;
 }
 
@@ -43,7 +48,7 @@ export function encode({ startedAt, duration, text }) {
 }
 
 // Daten für todo.update_item, um eine gesendete Notiz abzuhaken und den Sendezeitpunkt festzuhalten
-export const markSent = (note, sentAt) => ({ item: note.uid, status: 'completed', description: describe({ ...note, sentAt }) });
+export const markSent = (note, sentAt, sentTo = null) => ({ item: note.uid, status: 'completed', description: describe({ ...note, sentAt, sentTo }) });
 
 export function decode(raw) {
   const description = raw.description ?? '';
@@ -54,6 +59,7 @@ export function decode(raw) {
     duration: m ? Number(m[1]) : 0,
     startedAt: parseDue(raw.due) ?? 0,
     sentAt: m?.[2] ? parseDue(m[2]) : null,
+    sentTo: m?.[3] ?? null,
     sent: raw.status === 'completed',
   };
 }

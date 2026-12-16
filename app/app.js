@@ -223,12 +223,12 @@ function applyDone(items) {
   const done = readDone();
   return items.map((r) => {
     const d = r.status !== 'completed' && done.find((x) => x.uid === r.uid);
-    return d ? { ...r, status: 'completed', description: markSent(decode(r), d.at).description } : r;
+    return d ? { ...r, status: 'completed', description: markSent(decode(r), d.at, d.to).description } : r;
   });
 }
 
 async function markDone(entries) {
-  const results = await Promise.allSettled(entries.map(({ note, at }) => ha.todo('update_item', getSettings().list, markSent(note, at))));
+  const results = await Promise.allSettled(entries.map(({ note, at, to }) => ha.todo('update_item', getSettings().list, markSent(note, at, to))));
   return entries.filter((_, i) => results[i].status === 'rejected');
 }
 
@@ -244,7 +244,7 @@ async function finishPendingDone() {
   if (!ha.online) return;
   S.finishing = true;
   try {
-    const failed = await markDone(open.map(({ d, r }) => ({ note: decode(r), at: d.at, d })));
+    const failed = await markDone(open.map(({ d, r }) => ({ note: decode(r), at: d.at, to: d.to, d })));
     const ok = open.filter(({ d }) => !failed.some((f) => f.d === d)).map(({ d }) => d.uid);
     writeDone(readDone().filter((d) => !ok.includes(d.uid)));
   } finally {
@@ -324,12 +324,13 @@ async function doSend(notes, channel = currentChannel()) {
   // Mail ist raus. Jetzt als gesendet markieren und vorher merken, falls die App dabei endet.
   const at = Date.now();
   const uids = notes.map((n) => n.uid);
-  writeDone([...readDone().filter((d) => !uids.includes(d.uid)), ...uids.map((uid) => ({ uid, at }))]);
+  const to = channelName(channel);
+  writeDone([...readDone().filter((d) => !uids.includes(d.uid)), ...uids.map((uid) => ({ uid, at, to }))]);
   S.raw = applyDone(S.raw);
   S.sending = false;
   render();
-  toast(t('send.ok', { n: mail.count, to: channelName(channel) }));
-  const failed = await markDone(notes.map((note) => ({ note, at })));
+  toast(t('send.ok', { n: mail.count, to }));
+  const failed = await markDone(notes.map((note) => ({ note, at, to })));
   const ok = uids.filter((uid) => !failed.some((f) => f.note.uid === uid));
   writeDone(readDone().filter((d) => !ok.includes(d.uid)));
   if (failed.length) toast(t('send.markFailed'), { ms: 8000 });
@@ -388,11 +389,17 @@ const durText = (sec) => t('card.duration', { d: formatDuration(sec) });
 function noteCard(n, { swipe = true } = {}) {
   const card = h('button', { class: `card${n.tmp ? ' tmp' : ''}${n.sent ? ' sent' : ''}`, type: 'button', 'data-uid': n.uid },
     h('span', { class: 'card-text' }, n.text || '…'),
-    h('span', { class: 'card-meta' }, durText(n.duration)));
+    h('span', { class: 'card-foot' }, h('span', { class: 'card-meta' }, durText(n.duration)), n.sent && n.sentTo ? sentBadge(n.sentTo) : null));
   const item = tlItem(n.startedAt, n.sent ? ' sent' : '', card);
   const sw = swipe && !n.tmp ? swipeable(item, () => removeNote(n)) : null;
   card.addEventListener('click', () => { if (sw?.consumed() || n.tmp) return; openNote(n); });
   return item;
+}
+
+// Badge "an Arbeit" unten rechts. Farbe nach der Stelle des Empfängers in den Einstellungen, sonst neutral.
+function sentBadge(to) {
+  const i = getSettings().channels.findIndex((c) => channelName(c) === to);
+  return h('span', { class: `sent-to${i >= 0 ? ` c${i + 1}` : ''}`, title: t('card.sentTo', { to }) }, to);
 }
 
 const STATUS_TEXT = { transcribing: 'card.transcribing', waiting: 'card.waiting', saving: 'card.saving', error: 'card.error' };
@@ -530,7 +537,7 @@ function openPending(n) {
 async function saveEdit(n, text) {
   if (!text) { removeNote(n); return; }
   const enc = encode({ startedAt: n.startedAt, duration: n.duration, text });
-  enc.description = describe({ text, duration: n.duration, sentAt: n.sentAt });
+  enc.description = describe({ text, duration: n.duration, sentAt: n.sentAt, sentTo: n.sentTo });
   const prev = S.raw;
   S.raw = S.raw.map((r) => (r.uid === n.uid ? { ...r, summary: enc.item, description: enc.description } : r));
   render();
