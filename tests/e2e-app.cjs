@@ -313,29 +313,47 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
     await page.waitForFunction(() => document.querySelectorAll('#notes .tl-item').length === 2);
     // Einstellungen: Verbindung, Adresse, Version oben
     await page.click('#settingsBtn');
-    await page.waitForSelector('.sheet .info');
-    const info = await page.textContent('.sheet .info');
+    await page.waitForSelector('#settingsView .info');
+    assert.match(page.url(), /#\/einstellungen$/);
+    assert.equal(await page.isHidden('#notes'), true, 'eigene Seite statt Fenster');
+    assert.equal(await page.textContent('#viewTitle'), 'Einstellungen');
+    assert.deepEqual(await page.$$eval('.menu-row .menu-title', (els) => els.map((e) => e.textContent)),
+      ['Notizen', 'Empfänger', 'Spracherkennung', 'Darstellung', 'Sicherung', 'Cache leeren', 'Abmelden']);
+    assert.match(await page.textContent('#menu-liste'), /Funker/);
+    assert.match(await page.textContent('#menu-sprache'), /Home Assistant Cloud/);
+    const info = await page.textContent('#settingsView .info');
     assert.match(info, /Verbindung\s*Verbunden/);
     assert.match(info, /Home Assistant\s*localhost:8123/);
     const version = (await (await fetch(`${BASE}/local/funker/version.js`)).text()).match(/'([\d.]+)'/)[1];
     assert.match(info, new RegExp(`Version\\s*${version.replace(/\./g, '\\.')}`));
     // Erscheinungsbild: Dunkel fest, bleibt nach Neuladen, Gerät hebt es auf
+    await page.click('#menu-darstellung');
+    assert.equal(await page.textContent('#viewTitle'), 'Darstellung');
     assert.equal(await page.getAttribute('.seg [data-theme=auto]', 'aria-pressed'), 'true');
     await page.click('.seg [data-theme=dark]');
     assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark');
     assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(20, 18, 29)');
+    // Zurück wie die Taste des Geräts: erst Übersicht, dann Notizen
+    await page.goBack();
+    await page.waitForSelector('#menu-darstellung');
+    assert.match(await page.textContent('#menu-darstellung'), /Dunkel/);
+    await page.click('#backBtn');
+    await page.waitForSelector('#notes', { state: 'visible' });
     await page.reload();
     await ready(page);
     assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark', 'boot.js setzt es vor dem Start');
     assert.equal(await page.getAttribute('meta[name=theme-color][media*=light]', 'content'), '#14121D');
     await page.click('#settingsBtn');
+    await page.click('#menu-darstellung');
     await page.click('.seg [data-theme=auto]');
     assert.equal(await page.evaluate(() => document.documentElement.hasAttribute('data-theme')), false);
     assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(246, 244, 252)');
     // Cache leeren: nur Funkers Caches, dann neu laden
     await page.evaluate(async () => { await caches.open('funker-alt'); await caches.open('fremd'); });
+    await page.click('#backBtn');
     await Promise.all([page.waitForEvent('load'), page.click('#clearCache')]);
-    await ready(page);
+    await page.waitForFunction(() => window.__funkerReady);
+    await page.waitForSelector('#settingsView .info');
     assert.deepEqual((await page.evaluate(() => caches.keys())).sort(), ['fremd']);
     await context.close();
   }
@@ -388,8 +406,9 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
     await Promise.all([page.waitForEvent('load'), page.click('.toast-action')]);
     await ready(page);
     await page.click('#settingsBtn');
-    await page.waitForSelector('.sheet .info');
-    assert.match(await page.textContent('.sheet .info'), /Version\s*9\.9\.9/, `nach dem Update noch ${before}`);
+    await page.waitForSelector('#settingsView .info');
+    assert.match(await page.textContent('#settingsView .info'), /Version\s*9\.9\.9/, `nach dem Update noch ${before}`);
+    await page.click('#backBtn');
     // Ohne Netz startet die App aus dem Service Worker
     await context.setOffline(true);
     await page.reload();
@@ -407,17 +426,24 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
   await ready(page);
   assert.equal(await page.isHidden('#channels'), true, 'mit einem Empfänger keine Auswahl');
   await page.click('#settingsBtn');
+  // Abmelden ist rot und fragt nach
+  assert.match(await page.getAttribute('#logoutBtn', 'class'), /is-danger/);
+  await page.click('#menu-empfaenger');
   await page.waitForSelector('#setNotify0');
+  assert.match(page.url(), /#\/einstellungen\/empfaenger$/);
   assert.equal(await page.inputValue('#setNotify0'), 'notify.sharkx_work', 'alter Empfänger übernommen');
-  assert.deepEqual(await page.$$eval('.set-section h3', (els) => els.map((e) => e.textContent)), ['Notizen', 'Empfänger', 'Spracherkennung', 'Sicherung', 'Darstellung', 'Dieses Gerät']);
-  assert.equal(await page.isHidden('#setSave'), true, 'ohne Änderung kein Speichern');
+  assert.equal(await page.locator('#setSave').count(), 0, 'speichert sofort, ohne Knopf');
   await page.fill('#setNotifyName0', 'Arbeit');
-  assert.equal((await page.textContent('#setSave')).trim(), 'Änderungen speichern');
   await page.selectOption('#setNotify1', 'notify.mobile_app_pixel');
   await page.fill('#setNotifyName1', 'Privat');
-  // Abmelden ist rot und fragt nach
-  assert.match(await page.getAttribute('#logoutBtn', 'class'), /danger/);
-  await page.click('#setSave');
+  await page.locator('#setNotifyName1').blur();
+  await page.waitForFunction(async () => {
+    const calls = await (await fetch('/__mock/calls')).json();
+    return calls.filter((c) => c.service === 'set_user_data').at(-1)?.data.value.channels?.length === 2;
+  });
+  await page.click('#backBtn');
+  assert.match(await page.textContent('#menu-empfaenger'), /Arbeit · Privat/);
+  await page.click('#backBtn');
   await page.waitForSelector('#channels:not([hidden])');
   const saved = (await mock('calls')).filter((c) => c.service === 'set_user_data').at(-1).data.value;
   assert.deepEqual(saved.channels, [{ entity: 'notify.sharkx_work', name: 'Arbeit' }, { entity: 'notify.mobile_app_pixel', name: 'Privat' }]);
@@ -436,6 +462,7 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
   assert.equal(await page.getAttribute('#channels .chip[data-entity="notify.mobile_app_pixel"]', 'aria-pressed'), 'true', 'Wahl bleibt auf dem Gerät');
   // Reihenfolge ändern: Privat nach oben
   await page.click('#settingsBtn');
+  await page.click('#menu-empfaenger');
   await page.waitForSelector('#moveChannel1Up');
   assert.equal(await page.isDisabled('#moveChannel0Up'), true);
   assert.equal(await page.isDisabled('#moveChannel2Down'), true);
@@ -443,7 +470,8 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
   assert.equal(await page.inputValue('#setNotifyName0'), 'Privat');
   assert.equal(await page.inputValue('#setNotify0'), 'notify.mobile_app_pixel');
   assert.equal(await page.evaluate(() => document.activeElement.id), 'moveChannel0Down', 'Fokus wandert mit');
-  await page.click('#setSave');
+  await page.goBack();
+  await page.goBack();
   await page.waitForFunction(() => [...document.querySelectorAll('#channels .chip')].map((e) => e.textContent).join() === 'Privat,Arbeit');
   assert.deepEqual((await mock('calls')).filter((c) => c.service === 'set_user_data').at(-1).data.value.channels.map((c) => c.name), ['Privat', 'Arbeit']);
   await wait(300);
@@ -453,10 +481,9 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
   await page.waitForSelector('#confirmOk.danger-fill');
   await page.click('#confirmCancel');
   await wait(300);
+  assert.ok(await page.isVisible('#logoutBtn'), 'Abbrechen bleibt auf der Seite');
+  await page.click('#backBtn');
   assert.ok(await page.isVisible('#status.online'), 'nicht abgemeldet');
-  await page.goBack().catch(() => {});
-  await page.keyboard.press('Escape');
-  await wait(300);
   // Verwerfen einer Aufnahme: Rückfrage, erst dann weg
   await fetch(`${BASE}/__mock/stt-fail?n=99`);
   await holdFor(page, 1800);
@@ -525,6 +552,8 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
 
   // Sicherung als Datei herunterladen und wieder laden
   await page.click('#settingsBtn');
+  assert.match(await page.textContent('#menu-sichern'), /In der Liste und als Datei/);
+  await page.click('#menu-sichern');
   await page.waitForSelector('#backupDownload');
   const [download] = await Promise.all([page.waitForEvent('download'), page.click('#backupDownload')]);
   assert.match(download.suggestedFilename(), /^funker-einstellungen-\d{4}-\d\d-\d\d\.json$/);
@@ -541,7 +570,6 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
   assert.deepEqual(savedNow.channels, [{ entity: 'notify.mobile_app_pixel', name: 'Handy' }]);
   await page.waitForFunction(async () => (await (await fetch('/__mock/items?all=1')).json()).some((i) => i.summary === 'Funker Einstellungen · Stephan' && i.description.includes('Handy')), null, { timeout: 10000 });
   // Falsche Datei wird abgelehnt
-  await page.click('#settingsBtn');
   await page.setInputFiles('#backupFile', { name: 'x.json', mimeType: 'application/json', buffer: Buffer.from('{"foo":1}') });
   await page.waitForFunction(() => document.getElementById('toast').textContent.includes('keine Sicherung'));
   await context.close();
@@ -573,8 +601,11 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
   await page.click('#settingsBtn');
   await page.waitForSelector('#userName');
   assert.equal(await page.textContent('#userName'), 'Stephan');
-  assert.match(await page.textContent('.sheet-root.open'), /Funker Einstellungen · Stephan/);
-  await page.keyboard.press('Escape');
+  await page.click('#menu-sichern');
+  assert.match(await page.textContent('#settingsView'), /Funker Einstellungen · Stephan/);
+  await page.click('#backBtn');
+  await page.click('#backBtn');
+  await page.waitForSelector('#notes', { state: 'visible' });
   // Anderer Benutzer auf demselben Gerät, noch ohne Einstellungen
   await fetch(`${BASE}/__mock/user?id=u2&name=Anna`);
   const before = (await mock('calls')).length;
@@ -587,6 +618,35 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
   assert.deepEqual(annaCalls, [], 'Stephans Kopie wird nicht für Anna hochgeladen');
   await context.close();
   ok('Benutzer: Name in den Einstellungen, Sicherung je Benutzer, ältere übernommen, fremde Kopie auf dem Gerät nie hochgeladen');
+
+  // 22. Unterseiten speichern sofort: Spracherkennung wechseln, neue Liste anlegen (mit Rückfrage bei offenen Notizen)
+  await mock('reset');
+  await fetch(`${BASE}/__mock/add-item?summary=Eins&due=${encodeURIComponent(due(4))}&description=${encodeURIComponent('Eins\n\n🎙 3s')}`);
+  ({ page, context } = await open());
+  await ready(page);
+  await page.click('#settingsBtn');
+  await page.click('#menu-sprache');
+  assert.equal(await page.textContent('#viewTitle'), 'Spracherkennung');
+  await page.selectOption('#setStt', 'stt.faster_whisper');
+  await page.waitForFunction(async () => (await (await fetch('/__mock/calls')).json()).filter((c) => c.service === 'set_user_data').at(-1)?.data.value.stt === 'stt.faster_whisper');
+  await page.click('#backBtn');
+  assert.match(await page.textContent('#menu-sprache'), /faster-whisper/);
+  await page.click('#menu-liste');
+  assert.equal(await page.isHidden('#setListCreate'), true);
+  await page.selectOption('#setList', '__new__');
+  await page.fill('#setListName', 'Zweite');
+  await page.click('#setListCreate');
+  await page.waitForSelector('.sheet-root.open #confirmOk');
+  assert.match(await page.locator('.sheet-root.open').last().textContent(), /1 offene Notiz/);
+  await page.click('#confirmOk');
+  await page.waitForFunction(async () => (await (await fetch('/__mock/calls')).json()).filter((c) => c.service === 'set_user_data').at(-1)?.data.value.list === 'todo.zweite', null, { timeout: 10000 });
+  await page.waitForFunction(() => document.getElementById('setList').value === 'todo.zweite');
+  await page.click('#backBtn');
+  assert.match(await page.textContent('#menu-liste'), /Zweite/);
+  await page.click('#backBtn');
+  await page.waitForFunction(() => /Noch keine Notizen/.test(document.getElementById('notes').textContent), null, { timeout: 10000 });
+  await context.close();
+  ok('Einstellungsseiten: Spracherkennung und neue Liste sofort gespeichert, Rückfrage bei offenen Notizen');
 
   assert.deepEqual(errors, []);
   await browser.close();

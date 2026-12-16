@@ -6,7 +6,7 @@ Sprachnotizen für Home Assistant. Gedrückt halten, sprechen, loslassen: Home A
 
 Läuft als Web-App (PWA) direkt aus Home Assistant, ohne App Store und ohne eigene Integration.
 
-**Stand:** Version 0.8.0. Aufnehmen, Text prüfen, gesammelt senden, Archiv. Läuft auf Android und iPhone. Die Testseite liegt weiter unter `test.html`.
+**Stand:** Version 0.9.0. Aufnehmen, Text prüfen, gesammelt senden, Archiv. Läuft auf Android und iPhone. Die Testseite liegt weiter unter `test.html`.
 
 - Konzept: [docs/KONZEPT.md](docs/KONZEPT.md)
 - Einrichten in Home Assistant: [ha/EINRICHTEN.md](ha/EINRICHTEN.md)

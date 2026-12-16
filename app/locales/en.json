@@ -133,5 +133,13 @@
   "backup.foundConfirm": "The list {list} holds saved Funker settings. Apply?",
   "settings.channelUp": "Move recipient {n} up",
   "settings.channelDown": "Move recipient {n} down",
-  "settings.user": "User"
+  "settings.user": "User",
+  "common.back": "Back",
+  "settings.notSet": "Not set up",
+  "settings.listCreate": "Create list",
+  "settings.themeHint": "Applies to this device only.",
+  "backup.summary": "In the list and as a file",
+  "backup.downloadHint": "JSON file with list, recipients and speech recognition",
+  "backup.importHint": "Replaces the current settings",
+  "setup.channelHint": "Add more recipients later in the settings."
 }

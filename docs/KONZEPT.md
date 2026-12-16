@@ -36,7 +36,7 @@ Unterwegs Gedanken einsprechen, ohne zu tippen. Funker wandelt jede Aufnahme üb
 | Update-Hinweis | Nennt die neue Version, wie bei Merker |
 | Ohne Netz | Aufnehmen geht immer. Umgewandelt wird, sobald Verbindung besteht. "Senden" ohne Netz oder während noch umgewandelt wird plant das Senden: raus geht alles, was bis dahin aufgenommen war. Der Plan lässt sich aufheben |
 | Sicherung | Die Einstellungen gehören dem HA-Benutzer. Sie liegen zusätzlich als erledigter Eintrag "Funker Einstellungen · <Name>" (JSON mit Benutzer-ID) in der Liste, je Benutzer einer. Eine ältere Sicherung ohne Namen übernimmt der erste Benutzer. Die Kopie auf dem Gerät wird nie für einen anderen Benutzer hochgeladen. Fehlen sie in HA, bietet die App beim Start die Sicherung an. Außerdem als Datei sichern und laden |
-| Speichern | Der Knopf in den Einstellungen erscheint erst bei einer Änderung. Erscheinungsbild gilt sofort und nur für das Gerät |
+| Einstellungen | Eigene Seite wie bei Merker (`#/einstellungen`): oben Verbindung, Home Assistant, Benutzer, Version. Darunter Zeilen für Notizen (Liste), Empfänger, Spracherkennung, Darstellung, Sicherung, jede mit eigener Unterseite (`#/einstellungen/<seite>`). Unten Cache leeren und Abmelden. Änderungen gelten sofort. Die Ersteinrichtung bleibt ein Fenster |
 | Mail | Betreff "Sprachnotizen (n)". Je Notiz Datum, Uhrzeit, Dauer, Text. Älteste zuerst. Fußzeile mit Anzahl und Gesamtdauer |
 | Archiv | Gesendete Notizen 30 Tage in der App lesbar. Die App räumt beim Öffnen selbst auf, keine Automation nötig |
 | Sprache | Deutsch, sonst nach Geräteeinstellung (de und en) |

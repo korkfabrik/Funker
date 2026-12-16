@@ -9,6 +9,7 @@ import { encode, decode, describe, markSent, sameNote, isExpired, ARCHIVE_DAYS }
 import { buildMail } from './mail.js';
 import { APP_VERSION } from './version.js';
 import { initUpdate } from './update.js';
+import { renderSettingsView, pageTitle, SETTINGS_PAGES } from './settings-view.js';
 
 window.__funkerVersion = APP_VERSION;
 
@@ -254,7 +255,7 @@ async function finishPendingDone() {
 function askSend() {
   if (S.sending) return;
   const notes = openNotes().filter((n) => !n.tmp);
-  if (!isConfigured()) { openSettings(); return; }
+  if (!isConfigured()) { openSetup(); return; }
   if (readLater()) { askCancelLater(); return; }
   if (pipeline.busy() || !ha.online) { askLater(); return; }
   if (!notes.length) return;
@@ -433,7 +434,7 @@ function renderNotes() {
     ...openNotes().map((n) => ({ ms: n.startedAt, el: noteCard(n) })),
   ].sort((a, b) => a.ms - b.ms);
   const setup = !isConfigured()
-    ? h('button', { class: 'card setup', type: 'button', onclick: () => openSettings({ setup: true }) }, h('strong', {}, t('setup.title')), h('span', {}, t('setup.hint')))
+    ? h('button', { class: 'card setup', type: 'button', onclick: () => openSetup() }, h('strong', {}, t('setup.title')), h('span', {}, t('setup.hint')))
     : null;
   if (!cards.length) {
     box.replaceChildren(...[setup, h('p', { class: 'empty' }, t('notes.empty'))].filter(Boolean));
@@ -660,13 +661,13 @@ window.addEventListener('offline', () => render());
 
 /* ---------- Einstellungen ---------- */
 
-const section = (title, ...kids) => h('section', { class: 'set-section' }, h('h3', {}, title), ...kids);
 
 function field(label, control, hint) {
   return h('label', { class: 'field' }, h('span', { class: 'field-label' }, label), control, hint ? h('span', { class: 'field-hint' }, hint) : null);
 }
 
-async function openSettings({ setup = false } = {}) {
+// Ersteinrichtung als Fenster: Liste, Empfänger und Spracherkennung auf einmal. Alles Weitere auf der Einstellungsseite.
+async function openSetup() {
   if (ha.online) S.entities = await ha.states().catch(() => S.entities);
   const cur = getSettings();
   const lists = entitiesOf('todo');
@@ -683,165 +684,152 @@ async function openSettings({ setup = false } = {}) {
   list.addEventListener('change', syncName);
   syncName();
 
-  // Bis zu drei Empfänger, je Name und notify-Entität. Der erste ist Pflicht.
-  const channelRows = Array.from({ length: MAX_CHANNELS }, (_, i) => {
-    const c = cur.channels[i];
-    const sel = h('select', { class: 'field-input', id: `setNotify${i}`, 'aria-label': t('settings.channel', { n: i + 1 }) },
-      option('', i === 0 ? t('settings.choose') : t('settings.channelNone'), !c),
-      entitiesOf('notify').map((e) => option(e.entity_id, `${entityName(e.entity_id)} (${e.entity_id})`, e.entity_id === c?.entity)));
-    const nm = h('input', { class: 'field-input', id: `setNotifyName${i}`, type: 'text', maxlength: '24', value: c?.name ?? '', placeholder: t('settings.channelNamePh'), 'aria-label': t('settings.channelName', { n: i + 1 }), autocapitalize: 'sentences' });
-    const move = (dir) => {
-      const btn = h('button', {
-        class: 'icon-btn move', type: 'button', id: `moveChannel${i}${dir < 0 ? 'Up' : 'Down'}`,
-        'aria-label': t(dir < 0 ? 'settings.channelUp' : 'settings.channelDown', { n: i + 1 }),
-        disabled: dir < 0 ? i === 0 : i === MAX_CHANNELS - 1,
-        onclick: () => swapChannels(i, i + dir),
-      });
-      btn.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${dir < 0 ? 'M6 15l6-6 6 6' : 'M6 9l6 6 6-6'}"/></svg>`;
-      return btn;
-    };
-    return { sel, nm, el: h('div', { class: 'channel' },
-      h('span', { class: 'channel-no', 'aria-hidden': 'true' }, String(i + 1)),
-      h('div', { class: 'channel-fields' }, nm, sel),
-      h('div', { class: 'channel-move' }, move(-1), move(1))) };
-  });
-  // Reihenfolge ändern: Werte zweier Zeilen tauschen. Der erste Empfänger ist die Vorwahl.
-  function swapChannels(a, b) {
-    const ra = channelRows[a], rb = channelRows[b];
-    [ra.sel.value, rb.sel.value] = [rb.sel.value, ra.sel.value];
-    [ra.nm.value, rb.nm.value] = [rb.nm.value, ra.nm.value];
-    syncSave();
-    // Der Fokus wandert mit, damit man mehrmals hintereinander schieben kann
-    const same = rb.el.querySelector(`#moveChannel${b}${b < a ? 'Up' : 'Down'}`);
-    (same.disabled ? rb.el.querySelector('.move:not([disabled])') : same)?.focus();
-  }
-
+  const channel = h('select', { class: 'field-input', id: 'setNotify0' },
+    option('', t('settings.choose'), !cur.channels[0]),
+    entitiesOf('notify').map((e) => option(e.entity_id, `${entityName(e.entity_id)} (${e.entity_id})`, e.entity_id === cur.channels[0]?.entity)));
   const sttSel = h('select', { class: 'field-input', id: 'setStt' },
     entitiesOf('stt').map((e) => option(e.entity_id, entityName(e.entity_id), e.entity_id === (cur.stt ?? cloud?.entity_id))));
-  const lang = h('select', { class: 'field-input', id: 'setLang' }, option('', t('settings.langAuto')));
-  const loadLangs = async () => {
-    if (!sttSel.value || !ha.online) return;
-    try {
-      const langs = (await ha.sttLanguages(sttSel.value)).sort();
-      lang.replaceChildren(option('', t('settings.langAuto'), !cur.lang), ...langs.map((l) => option(l, l, l === cur.lang)));
-    } catch { /* Sprachen nicht abrufbar, "wie Gerät" bleibt */ }
-  };
-  sttSel.addEventListener('change', loadLangs);
-  loadLangs();
 
   const error = h('p', { class: 'form-error', hidden: true });
   const fail = (msg) => { error.textContent = msg; error.hidden = false; };
-  const save = h('button', { class: 'btn primary', type: 'button', id: 'setSave', disabled: !ha.online, hidden: !setup, onclick: async () => {
+  const save = h('button', { class: 'btn primary', type: 'button', id: 'setSave', disabled: !ha.online, onclick: async () => {
     error.hidden = true;
-    const channels = channelRows.filter((r) => r.sel.value).map((r) => ({ entity: r.sel.value, name: r.nm.value.trim() }));
-    if (!channels.length) return fail(t('settings.needNotify'));
-    // Liste wechseln, obwohl noch Notizen offen sind: die bleiben in der alten Liste
-    const openCount = openNotes().filter((n) => !n.tmp).length;
-    if (!setup && cur.list && list.value !== cur.list && openCount
-      && !(await confirmSheet({ title: t('settings.listChangeTitle'), text: t('settings.listChangeConfirm', { n: openCount }), ok: t('settings.listChangeGo') }))) return;
+    if (!channel.value) return fail(t('settings.needNotify'));
     if (!sttSel.value) return fail(t('settings.needStt'));
     save.disabled = true;
     try {
       let listId = list.value;
-      if (listId === '__new__') {
-        const wanted = name.value.trim() || 'Funker';
-        await ha.createTodoList(wanted);
-        listId = await findNewList(wanted);
-        if (!listId) throw new Error(t('settings.listMissing'));
-      }
-      setSettings({ list: listId, channels, stt: sttSel.value, lang: lang.value });
+      if (listId === '__new__') listId = await createList(name.value.trim() || 'Funker');
+      const channels = [{ entity: channel.value, name: cur.channels[0]?.entity === channel.value ? cur.channels[0].name : '' }, ...cur.channels.slice(1).filter((c) => c.entity !== channel.value)];
+      setSettings({ list: listId, channels, stt: sttSel.value });
       await saveRemote(ha).catch(() => {});
-      syncBackup();
-      if (listId !== cur.list) { S.raw = []; S.cleaned = false; }
+      if (listId !== cur.list) { S.raw = []; S.reported = null; S.cleaned = false; }
       sheet.close();
       await subscribeList(true);
+      syncBackup();
       pipeline.kick();
       render();
     } catch (err) {
-      fail(err?.status === 401 || err?.status === 403 ? t('settings.adminNeeded') : errText(err));
+      fail(errorText(err));
       save.disabled = false;
     }
-  } }, setup ? t('settings.save') : t('settings.saveChanges'));
+  } }, t('settings.save'));
 
-  // Speichern erscheint erst, wenn sich etwas geändert hat
-  const formState = () => JSON.stringify({
-    list: list.value,
-    channels: channelRows.map((r) => [r.sel.value, r.sel.value ? r.nm.value.trim() : '']),
-    stt: sttSel.value,
-    lang: lang.options.length > 1 ? lang.value : cur.lang ?? '',
+  const sheet = openSheet({
+    title: t('setup.title'),
+    content: h('div', { class: 'stack' },
+      h('p', {}, t('setup.intro')),
+      ha.online ? null : h('p', { class: 'form-error' }, t('error.offline')),
+      field(t('settings.list'), list, t('settings.listHint')), nameField,
+      field(t('settings.channel', { n: 1 }), channel, t('setup.channelHint')),
+      field(t('settings.stt'), sttSel),
+      error,
+      save),
   });
-  const savedState = JSON.stringify({
-    list: listValue,
-    channels: channelRows.map((_, i) => [cur.channels[i]?.entity ?? '', cur.channels[i]?.name ?? '']),
-    stt: cur.stt ?? cloud?.entity_id ?? '',
-    lang: cur.lang ?? '',
-  });
-  const syncSave = () => { if (!setup) save.hidden = formState() === savedState; };
+}
 
-  // Sicherung: als Datei herunterladen oder aus einer Datei übernehmen
-  const file = h('input', { type: 'file', id: 'backupFile', accept: '.json,application/json', hidden: true });
-  file.addEventListener('change', async () => {
-    const f = file.files?.[0];
-    file.value = '';
-    if (!f) return;
+const errorText = (err) => (err?.status === 401 || err?.status === 403 ? t('settings.adminNeeded') : errText(err));
+
+// Neue Liste über den Einrichtungsablauf von Local To-do anlegen und ihre Entität liefern
+async function createList(wanted) {
+  await ha.createTodoList(wanted);
+  const id = await findNewList(wanted);
+  if (!id) throw new Error(t('settings.listMissing'));
+  return id;
+}
+
+/* ---------- Seiten: Notizen und Einstellungen ---------- */
+
+const SETTINGS_RE = /^#\/einstellungen(?:\/([a-z]+))?$/;
+const routeOf = () => {
+  const m = location.hash.match(SETTINGS_RE);
+  return m && (!m[1] || SETTINGS_PAGES.includes(m[1])) ? { settings: true, page: m[1] ?? null } : { settings: false, page: null };
+};
+const mainUrl = () => location.pathname + location.search;
+
+function navigate(hash) {
+  history.pushState({ funkerView: true }, '', hash || mainUrl());
+  showRoute();
+}
+
+// Zurück wie die Taste des Geräts, wenn wir selbst hierher gekommen sind. Sonst eine Ebene nach oben.
+function goUp() {
+  if (history.state?.funkerView) { history.back(); return; }
+  const { page } = routeOf();
+  history.replaceState(null, '', page ? '#/einstellungen' : mainUrl());
+  showRoute();
+}
+
+function showRoute(force = false) {
+  const key = location.hash;
+  if (key === S.routeKey && !force) return;
+  S.routeKey = key;
+  const route = routeOf();
+  document.querySelector('.app').classList.toggle('in-settings', route.settings);
+  $('settingsView').hidden = !route.settings;
+  $('viewTitle').textContent = route.settings ? pageTitle(route.page) : '';
+  if (!route.settings) { render(); return; }
+  renderSettingsView($('settingsView'), route.page, settingsCtx);
+  // Auswahlfelder brauchen frische Entitäten aus HA
+  if (ha.online && !route.page) {
+    ha.states().then((list) => {
+      S.entities = list;
+      if (location.hash === key) renderSettingsView($('settingsView'), route.page, settingsCtx);
+    }).catch(() => {});
+  }
+}
+window.addEventListener('popstate', () => showRoute());
+const refreshSettings = () => showRoute(true);
+
+async function changeList(id, { confirmed = false } = {}) {
+  const openCount = openNotes().filter((n) => !n.tmp).length;
+  if (!confirmed && getSettings().list && openCount
+    && !(await confirmSheet({ title: t('settings.listChangeTitle'), text: t('settings.listChangeConfirm', { n: openCount }), ok: t('settings.listChangeGo') }))) return false;
+  setSettings({ list: id });
+  await saveRemote(ha).catch(() => {});
+  S.raw = [];
+  S.reported = null;
+  S.cleaned = false;
+  await subscribeList(true);
+  pipeline.kick();
+  return true;
+}
+
+const settingsCtx = {
+  ha,
+  go: (page) => navigate(`#/einstellungen/${page}`),
+  refresh: refreshSettings,
+  entitiesOf,
+  entityName,
+  channelName,
+  errorText,
+  getTheme: () => getTheme(),
+  setTheme: (v) => setTheme(v),
+  async save(patch) {
+    setSettings(patch);
+    await saveRemote(ha).catch(() => {});
+    syncBackup();
+  },
+  changeList,
+  async createList(name) {
+    const openCount = openNotes().filter((n) => !n.tmp).length;
+    if (getSettings().list && openCount
+      && !(await confirmSheet({ title: t('settings.listChangeTitle'), text: t('settings.listChangeConfirm', { n: openCount }), ok: t('settings.listChangeGo') }))) return;
+    await changeList(await createList(name), { confirmed: true });
+  },
+  downloadBackup: () => downloadBackup(),
+  async importFile(f) {
     const settings = parseBackup(await f.text().catch(() => ''));
     if (!settings) { toast(t('backup.invalid')); return; }
     if (ha.online && !S.entities.some((e) => e.entity_id === settings.list)) { toast(t('backup.noList', { list: settings.list })); return; }
     if (!(await confirmSheet({ title: t('backup.importTitle'), text: t('backup.importConfirm'), ok: t('backup.importGo') }))) return;
-    sheet.close();
     await applyBackup(settings);
     toast(t('backup.imported'));
-  });
-  const backupBtns = h('div', { class: 'btn-row' },
-    h('button', { class: 'btn', type: 'button', id: 'backupDownload', disabled: !isConfigured(), onclick: downloadBackup }, t('backup.download')),
-    h('button', { class: 'btn', type: 'button', id: 'backupImport', onclick: () => file.click() }, t('backup.import')),
-    file);
-  const logout = h('button', { class: 'btn danger', type: 'button', id: 'logoutBtn', onclick: async () => {
+  },
+  async logout() {
     if (await confirmSheet({ title: t('settings.logout'), text: t('settings.logoutConfirm'), ok: t('settings.logout'), danger: true })) ha.logout();
-  } }, t('settings.logout'));
-
-  const state = !navigator.onLine ? 'offline' : ha.status;
-  const info = h('div', { class: 'info' },
-    h('div', { class: 'info-row' }, h('span', {}, t('settings.connection')), h('span', { class: `status ${state}` }, t(`status.${state}`))),
-    h('div', { class: 'info-row' }, h('span', {}, t('settings.server')), h('span', {}, new URL(ha.auth?.data?.hassUrl ?? location.origin).host)),
-    ha.user?.name ? h('div', { class: 'info-row' }, h('span', {}, t('settings.user')), h('span', { id: 'userName' }, ha.user.name)) : null,
-    h('div', { class: 'info-row' }, h('span', {}, t('settings.version')), h('span', { class: 'version' }, APP_VERSION)));
-  const themeBtns = ['auto', 'light', 'dark'].map((value) => h('button', {
-    class: 'btn', type: 'button', 'data-theme': value, 'aria-pressed': String(getTheme() === value),
-    onclick: () => { setTheme(value); for (const b of themeBtns) b.setAttribute('aria-pressed', String(b.dataset.theme === value)); },
-  }, t(`theme.${value}`)));
-  const clearCache = h('button', { class: 'btn', type: 'button', id: 'clearCache', onclick: () => window.__funkerClearCache?.() }, t('settings.clearCache'));
-
-  const sheet = openSheet({
-    title: setup ? t('setup.title') : t('settings.title'),
-    content: h('div', { class: 'stack' },
-      setup ? h('p', {}, t('setup.intro')) : null,
-      setup ? null : info,
-      ha.online ? null : h('p', { class: 'form-error' }, t('error.offline')),
-      section(t('settings.sectionNotes'),
-        field(t('settings.list'), list, t('settings.listHint')), nameField),
-      section(t('settings.sectionSend'),
-        h('p', { class: 'field-hint' }, t('settings.channelsHint')),
-        channelRows.map((r) => r.el)),
-      section(t('settings.sectionStt'),
-        field(t('settings.stt'), sttSel),
-        field(t('settings.lang'), lang)),
-      error,
-      save,
-      setup ? null : section(t('settings.sectionBackup'),
-        h('p', { class: 'field-hint' }, t('backup.hint', { title: backupTitle(ha.user?.name) })),
-        backupBtns),
-      setup ? null : section(t('settings.sectionLook'),
-        h('div', { class: 'seg', role: 'group', 'aria-label': t('settings.theme') }, themeBtns)),
-      setup ? null : section(t('settings.sectionDevice'),
-        field(t('settings.repair'), clearCache, t('settings.clearCacheHint')),
-        h('div', { class: 'field' }, logout, h('span', { class: 'field-hint' }, t('settings.logoutHint'))))),
-  });
-  sheet.el.addEventListener('input', syncSave);
-  sheet.el.addEventListener('change', syncSave);
-  lang.addEventListener('change', syncSave);
-  syncSave();
-}
+  },
+};
 
 // Nach dem Anlegen einer Liste die Entität suchen (HA braucht einen Moment)
 async function findNewList(wanted) {
@@ -881,7 +869,7 @@ async function onOnline() {
       await applyBackup(found);
       toast(t('backup.imported'));
     } else if (!getSettings().list) {
-      openSettings({ setup: true });
+      openSetup();
     }
   }
   await subscribeList();
@@ -890,7 +878,9 @@ async function onOnline() {
   render();
 }
 
-$('settingsBtn').addEventListener('click', () => openSettings());
+$('settingsBtn').addEventListener('click', () => navigate('#/einstellungen'));
+$('backBtn').addEventListener('click', goUp);
+$('backBtn').setAttribute('aria-label', t('common.back'));
 $('settingsBtn').setAttribute('aria-label', t('settings.title'));
 document.documentElement.lang = LANG;
 $('sendBtn').addEventListener('click', askSend);
@@ -899,6 +889,7 @@ onSettings(() => render());
 
 async function start() {
   render();
+  showRoute();
   initUpdate((reload, version) => toast(version ? t('update.availableVersion', { v: version }) : t('update.available'), { action: t('update.reload'), onAction: reload, ms: 600000 }));
   await pipeline.init();
   autoOpenMic();
@@ -912,6 +903,7 @@ async function start() {
     // Nach dem Verbinden gilt erst wieder, was HA neu meldet
     if (ha.status !== 'online') S.reported = null;
     render();
+    if (routeOf().settings && !routeOf().page) refreshSettings();
     if (ha.status === 'online') onOnline();
   });
   try {

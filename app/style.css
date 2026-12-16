@@ -24,6 +24,7 @@
 }
 html.no-zoom { touch-action: manipulation; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+[hidden] { display: none !important; }
 /* Die Seite selbst scrollt und federt nicht. Nur die Liste scrollt.
    Die Höhe kommt vom festen body, nicht von dvh: Chrome auf Android meldet dvh manchmal zu groß. */
 html, body { height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; }
@@ -184,3 +185,31 @@ button:focus-visible, select:focus-visible, textarea:focus-visible, input:focus-
 .icon-btn.move:disabled { opacity: .3; cursor: default; }
 .channel-no { width: 28px; height: 28px; margin-top: 10px; border-radius: 14px; background: var(--soft); color: var(--soft-text); display: grid; place-items: center; font-size: 14px; font-weight: 700; }
 .channel-fields { display: flex; flex-direction: column; gap: 6px; }
+
+/* Einstellungen als eigene Seite (wie Merker): Kopfzeile mit Zurück und Titel, Übersicht aus großen Zeilen */
+.back-btn, .view-title { display: none; }
+.app.in-settings .back-btn { display: grid; margin-left: -10px; }
+.app.in-settings .view-title { display: block; flex: 1; margin: 0; font-size: 22px; }
+.app.in-settings .brand, .app.in-settings #status, .app.in-settings #settingsBtn,
+.app.in-settings #notes, .app.in-settings .dock { display: none; }
+.settings-view { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 8px 16px max(24px, env(safe-area-inset-bottom)); -webkit-overflow-scrolling: touch; }
+.settings-view[hidden] { display: none; }
+.menu-group { display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.menu-row { width: 100%; display: flex; align-items: center; gap: 14px; min-height: 66px; padding: 8px 10px 8px 14px; border: 0; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.menu-row + .menu-row { border-top: 1px solid var(--line); }
+.menu-row:active { background: var(--soft); }
+.menu-icon { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: var(--radius); background: var(--soft); color: var(--soft-text); }
+.svg-wrap { display: grid; }
+.menu-text { flex: 1 1 auto; min-width: 0; display: grid; gap: 1px; }
+.menu-title { font-size: 16.5px; font-weight: 600; }
+.menu-summary { font-size: 13.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.menu-chevron { flex: none; display: grid; color: var(--muted); }
+.menu-row.is-action .menu-icon { background: #FFE0B2; color: #4A2800; }
+.menu-row.is-danger .menu-icon { background: #FFDAD6; color: #8C1D18; }
+.menu-row.is-danger .menu-title { color: var(--danger); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme=light]) .menu-row.is-action .menu-icon { background: #5C3A00; color: #FFDDB0; }
+  :root:not([data-theme=light]) .menu-row.is-danger .menu-icon { background: #8C1D18; color: #FFDAD6; }
+}
+:root[data-theme=dark] .menu-row.is-action .menu-icon { background: #5C3A00; color: #FFDDB0; }
+:root[data-theme=dark] .menu-row.is-danger .menu-icon { background: #8C1D18; color: #FFDAD6; }
