@@ -19,7 +19,9 @@ Funker ist eine PWA für Sprachnotizen mit Home Assistant (HA). Sie liegt auf de
 - `app/settings-view.js`: Einstellungsseite mit Unterseiten (`#/einstellungen`, `#/einstellungen/<seite>`). Router in `app.js`, dort auch `#/archiv`.
 - `app/app.js` (Oberfläche), `pipeline.js` (Aufnahme zu Text, mit Wiederholung), `ha.js`, `notes.js`, `mail.js`, `db.js`, `i18n.js` mit `locales/`. Neue Texte immer in `de.json` und `en.json`.
 - `app/test.html`, `app/test.js`: Testseite für Mikrofon und Spracherkennung.
-- `design/`: Symbol als SVG. PNGs in `app/` daraus erzeugen.
+- `design/`: Symbol als SVG (PNGs in `app/` daraus erzeugen) und `banner.html` als Vorlage für das Banner.
+- `scripts/`: `screenshots.cjs` (`npm run screenshots`) und `banner.cjs` (`npm run banner`) für die READMEs. Nach sichtbaren Änderungen neu erzeugen.
+- `README.md` (Englisch) und `README.de.md` (Deutsch): Version oben bei jeder Erhöhung mitziehen.
 - `ha/`: Update-Skript und Anleitung, wie bei Merker.
 - `tests/`: `mock-ha.mjs` (nachgebauter HA-Server auf Port 8123), Browser-Tests `e2e-*.cjs`, Tests ohne Browser `*.test.mjs`.
 
