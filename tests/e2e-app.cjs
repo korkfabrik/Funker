@@ -37,6 +37,16 @@ async function holdFor(page, ms, move) {
   if (move) await page.mouse.move(cx, box.y - 200);
   await page.mouse.up();
 }
+// Auf den Mock warten, in Node gepollt. Achtung: page.waitForFunction mit einer async-Funktion wartet nicht,
+// das zurückgegebene Promise gilt dort sofort als erfüllt.
+async function until(check, timeout = 10000, what = 'Bedingung') {
+  const end = Date.now() + timeout;
+  for (;;) {
+    try { if (await check()) return; } catch { /* weiter versuchen */ }
+    if (Date.now() > end) throw new Error(`Zeit abgelaufen: ${what}`);
+    await wait(100);
+  }
+}
 const cards = (page) => page.locator('#notes .card:not(.setup)');
 const texts = async (page) => (await cards(page).locator('.card-text').allInnerTexts());
 
@@ -89,7 +99,7 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
   await area.fill('Angebot Kältetechnik prüfen.');
   await page.click('.sheet .btn.primary');
   await page.waitForFunction(() => document.querySelector('#notes .card-text')?.textContent === 'Angebot Kältetechnik prüfen.');
-  await page.waitForFunction(async () => (await (await fetch('/__mock/items')).json())[0].description.startsWith('Angebot Kältetechnik prüfen.'));
+  await until(async () => (await (await fetch(`${BASE}/__mock/items`)).json())[0].description.startsWith('Angebot Kältetechnik prüfen.'), 10000);
   const edited = (await mock('items'))[0];
   assert.match(edited.summary, /· Angebot Kältetechnik prüfen\.$/);
   assert.match(edited.description, /\n\n🎙 \d+s$/, 'Dauerzeile bleibt');
@@ -117,7 +127,7 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
   assert.match(lines[0], /\(0:0\d\)\nAngebot Kältetechnik prüfen\.$/, 'älteste zuerst');
   assert.match(lines[1], /\nErkannt \d\.\d Sekunden\.$/);
   assert.match(lines[2], /^Gesendet von Funker · 2 Notizen · 0:0\d Min\.$/);
-  await page.waitForFunction(async () => (await (await fetch('/__mock/items')).json()).every((i) => i.status === 'completed'));
+  await until(async () => (await (await fetch(`${BASE}/__mock/items`)).json()).every((i) => i.status === 'completed'), 10000);
   for (const i of await mock('items')) assert.match(i.description, /\n\n🎙 \d+s · ✉ \d{4}-\d\d-\d\d \d\d:\d\d:\d\d · SharkX Work$/, 'Sendezeit und Empfänger im Eintrag');
   assert.equal((await page.textContent('#sendBtn')).trim(), 'Senden');
   assert.equal(await page.getAttribute('#archiveBtn', 'aria-label'), 'Gesendet (2)');
@@ -176,7 +186,7 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
   assert.equal((await mock('items')).length, 2, 'nach Rückgängig noch in HA');
   await swipe(0);
   await page.waitForFunction(() => document.querySelectorAll('#notes .card').length === 1);
-  await page.waitForFunction(async () => (await (await fetch('/__mock/items')).json()).length === 1, null, { timeout: 8000 });
+  await until(async () => (await (await fetch(`${BASE}/__mock/items`)).json()).length === 1, 8000);
   ok('Wischen: löscht, Rückgängig holt zurück, sonst nach 5 s in HA gelöscht');
   await context.close();
 
@@ -186,7 +196,7 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
   await fetch(`${BASE}/__mock/add-item?summary=neu&status=completed&due=${encodeURIComponent(new Date(Date.now() - 86400000).toISOString().slice(0, 19).replace('T', ' '))}&description=Neu`);
   ({ page, context } = await open());
   await ready(page);
-  await page.waitForFunction(async () => (await (await fetch('/__mock/items')).json()).length === 1);
+  await until(async () => (await (await fetch(`${BASE}/__mock/items`)).json()).length === 1, 10000);
   assert.equal((await mock('items'))[0].summary, 'neu');
   ok('Aufräumen: 30 Tage alte gesendete Notiz gelöscht, gestrige bleibt');
   await context.close();
@@ -278,7 +288,7 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
   await fetch(`${BASE}/__mock/drop?ms=800`);
   await page.waitForSelector('#status.offline, #status.connecting');
   await page.waitForSelector('#status.online', { timeout: 15000 });
-  await page.waitForFunction(async () => (await (await fetch('/__mock/items')).json()).every((i) => i.status === 'completed'), null, { timeout: 10000 });
+  await until(async () => (await (await fetch(`${BASE}/__mock/items`)).json()).every((i) => i.status === 'completed'), 10000);
   await page.waitForFunction(() => JSON.parse(localStorage.getItem('funker.done') ?? '[]').length === 0);
   assert.equal((await page.textContent('#sendBtn')).trim(), 'Senden');
   for (const i of await mock('items')) assert.match(i.description, / · ✉ \d{4}-/);
@@ -454,10 +464,10 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
   await page.selectOption('#setNotify1', 'notify.mobile_app_pixel');
   await page.fill('#setNotifyName1', 'Privat');
   await page.locator('#setNotifyName1').blur();
-  await page.waitForFunction(async () => {
-    const calls = await (await fetch('/__mock/calls')).json();
+  await until(async () => {
+    const calls = await (await fetch(`${BASE}/__mock/calls`)).json();
     return calls.filter((c) => c.service === 'set_user_data').at(-1)?.data.value.channels?.length === 2;
-  });
+  }, 10000);
   await page.click('#backBtn');
   assert.match(await page.textContent('#menu-empfaenger'), /Arbeit · Privat/);
   await page.click('#backBtn');
@@ -524,7 +534,7 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
   ({ page, context } = await open('?backoff=100,100,100,100'));
   await ready(page);
   // Sicherung liegt als erledigter Eintrag in der Liste und ist keine Notiz
-  await page.waitForFunction(async () => (await (await fetch('/__mock/items?all=1')).json()).some((i) => i.summary === 'Funker Einstellungen · Stephan' && i.status === 'completed'), null, { timeout: 10000 });
+  await until(async () => (await (await fetch(`${BASE}/__mock/items?all=1`)).json()).some((i) => i.summary === 'Funker Einstellungen · Stephan' && i.status === 'completed'), 10000);
   const backupItem = (await mock('items?all=1')).find((i) => i.summary === 'Funker Einstellungen · Stephan');
   assert.deepEqual(JSON.parse(backupItem.description).settings.channels, [{ entity: 'notify.sharkx_work', name: '' }]);
   assert.match(await page.textContent('#notes'), /Noch keine Notizen/);
@@ -546,7 +556,7 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
   const sentMails = (await mock('calls')).filter((c) => c.domain === 'notify');
   assert.equal(sentMails.length, 1);
   assert.match(sentMails[0].data.message, /Erkannt/);
-  await page.waitForFunction(async () => (await (await fetch('/__mock/items')).json()).every((i) => i.status === 'completed'));
+  await until(async () => (await (await fetch(`${BASE}/__mock/items`)).json()).every((i) => i.status === 'completed'), 10000);
   assert.notEqual(await page.textContent('#sendLabel'), 'Senden geplant');
   // Geplantes Senden lässt sich aufheben
   await fetch(`${BASE}/__mock/drop?ms=3000`);
@@ -585,7 +595,7 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
   await page.waitForFunction(() => document.getElementById('toast').textContent.includes('Einstellungen übernommen'));
   const savedNow = (await mock('calls')).filter((c) => c.service === 'set_user_data').at(-1).data.value;
   assert.deepEqual(savedNow.channels, [{ entity: 'notify.mobile_app_pixel', name: 'Handy' }]);
-  await page.waitForFunction(async () => (await (await fetch('/__mock/items?all=1')).json()).some((i) => i.summary === 'Funker Einstellungen · Stephan' && i.description.includes('Handy')), null, { timeout: 10000 });
+  await until(async () => (await (await fetch(`${BASE}/__mock/items?all=1`)).json()).some((i) => i.summary === 'Funker Einstellungen · Stephan' && i.description.includes('Handy')), 10000);
   // Falsche Datei wird abgelehnt
   await page.setInputFiles('#backupFile', { name: 'x.json', mimeType: 'application/json', buffer: Buffer.from('{"foo":1}') });
   await page.waitForFunction(() => document.getElementById('toast').textContent.includes('keine Sicherung'));
@@ -610,10 +620,10 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
   ({ page, context } = await open());
   await ready(page);
   // Ältere Sicherung ohne Benutzer wird zur eigenen, kein zweiter Eintrag
-  await page.waitForFunction(async () => {
-    const b = (await (await fetch('/__mock/items?all=1')).json()).filter((i) => i.summary.startsWith('Funker Einstellungen'));
+  await until(async () => {
+    const b = (await (await fetch(`${BASE}/__mock/items?all=1`)).json()).filter((i) => i.summary.startsWith('Funker Einstellungen'));
     return b.length === 1 && b[0].summary === 'Funker Einstellungen · Stephan' && b[0].status === 'completed';
-  }, null, { timeout: 10000 });
+  }, 10000);
   assert.deepEqual(JSON.parse((await mock('items?all=1'))[0].description).user, { id: 'u1', name: 'Stephan' });
   await page.click('#settingsBtn');
   await page.waitForSelector('#userName');
@@ -644,8 +654,17 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
   await page.click('#settingsBtn');
   await page.click('#menu-sprache');
   assert.equal(await page.textContent('#viewTitle'), 'Spracherkennung');
+  await page.waitForSelector('#setLang option[value="de-DE"]', { state: 'attached' });
+  await page.selectOption('#setLang', 'de-DE');
+  await until(async () => (await (await fetch(`${BASE}/__mock/calls`)).json()).filter((c) => c.service === 'set_user_data').at(-1)?.data.value.lang === 'de-DE', 10000);
+  // Whisper kennt de-DE nicht: Sprache zurück auf "wie das Gerät", sonst schlägt jede Umwandlung fehl
   await page.selectOption('#setStt', 'stt.faster_whisper');
-  await page.waitForFunction(async () => (await (await fetch('/__mock/calls')).json()).filter((c) => c.service === 'set_user_data').at(-1)?.data.value.stt === 'stt.faster_whisper');
+  await until(async () => {
+    const v = (await (await fetch(`${BASE}/__mock/calls`)).json()).filter((c) => c.service === 'set_user_data').at(-1)?.data.value;
+    return v?.stt === 'stt.faster_whisper' && v.lang === null;
+  }, 10000);
+  await page.waitForSelector('#setLang option[value="de"]', { state: 'attached' });
+  assert.equal(await page.inputValue('#setLang'), '');
   await page.click('#backBtn');
   assert.match(await page.textContent('#menu-sprache'), /faster-whisper/);
   await page.click('#menu-liste');
@@ -656,14 +675,33 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
   await page.waitForSelector('.sheet-root.open #confirmOk');
   assert.match(await page.locator('.sheet-root.open').last().textContent(), /1 offene Notiz/);
   await page.click('#confirmOk');
-  await page.waitForFunction(async () => (await (await fetch('/__mock/calls')).json()).filter((c) => c.service === 'set_user_data').at(-1)?.data.value.list === 'todo.zweite', null, { timeout: 10000 });
+  await until(async () => (await (await fetch(`${BASE}/__mock/calls`)).json()).filter((c) => c.service === 'set_user_data').at(-1)?.data.value.list === 'todo.zweite', 10000);
   await page.waitForFunction(() => document.getElementById('setList').value === 'todo.zweite');
   await page.click('#backBtn');
   assert.match(await page.textContent('#menu-liste'), /Zweite/);
   await page.click('#backBtn');
   await page.waitForFunction(() => /Noch keine Notizen/.test(document.getElementById('notes').textContent), null, { timeout: 10000 });
+  await page.click('#settingsBtn');
+  // Derselbe Empfänger zweimal: Hinweis, nichts gespeichert
+  await page.click('#menu-empfaenger');
+  const savesBefore = (await mock('calls')).filter((c) => c.service === 'set_user_data').length;
+  await page.selectOption('#setNotify1', 'notify.sharkx_work');
+  await page.waitForSelector('#settingsView .form-error:not([hidden])');
+  assert.match(await page.textContent('#settingsView .form-error'), /nur einmal/);
+  assert.equal((await mock('calls')).filter((c) => c.service === 'set_user_data').length, savesBefore);
+  await page.selectOption('#setNotify1', '');
+  await page.waitForSelector('#settingsView .form-error', { state: 'hidden' });
+  await page.click('#backBtn');
+  // Abmelden vergisst, was dem Benutzer gehört. Erscheinungsbild bleibt.
+  await page.evaluate(() => { localStorage.setItem('funker.sendLater', JSON.stringify({ entity: 'notify.sharkx_work', at: 1 })); localStorage.setItem('funker.channel', 'notify.sharkx_work'); localStorage.setItem('funker.theme', 'dark'); });
+  await page.click('#logoutBtn');
+  await page.waitForSelector('#confirmOk.danger-fill');
+  await Promise.all([page.waitForEvent('load'), page.click('#confirmOk')]);
+  const left = await page.evaluate(() => ['funker.sendLater', 'funker.channel', 'funker.settingsUser', 'funker.theme'].map((k) => localStorage.getItem(k)));
+  assert.deepEqual(left.slice(0, 3), [null, null, null], 'Plan, Empfängerwahl und Besitzer weg');
+  assert.equal(left[3], 'dark', 'Erscheinungsbild bleibt');
   await context.close();
-  ok('Einstellungsseiten: Spracherkennung und neue Liste sofort gespeichert, Rückfrage bei offenen Notizen');
+  ok('Einstellungsseiten: Spracherkennung und neue Liste sofort gespeichert, Sprache passend zur Spracherkennung, Empfänger nur einmal, Abmelden räumt auf');
 
   assert.deepEqual(errors, []);
   await browser.close();

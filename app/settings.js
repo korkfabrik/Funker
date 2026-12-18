@@ -60,6 +60,13 @@ export function chooseChannel(entity) {
   try { localStorage.setItem(CHANNEL_KEY, entity); } catch { /* egal */ }
   for (const l of listeners) l(current);
 }
+// Abmelden: Einstellungen und Wahl des Empfängers auf diesem Gerät vergessen. In HA bleiben sie.
+export function forgetDevice() {
+  try { for (const k of [KEY, OWNER_KEY, CHANNEL_KEY]) localStorage.removeItem(k); } catch { /* egal */ }
+  current = clean(null);
+  owner = null;
+}
+
 export const onSettings = (fn) => { listeners.add(fn); return () => listeners.delete(fn); };
 
 export function setSettings(patch) {
@@ -82,8 +89,9 @@ export async function loadRemote(ha) {
       current = clean(null);
       owner = me;
       persist();
-    } else if (isConfigured()) {
-      owner = me ?? owner;
+    } else if (me && isConfigured()) {
+      // Nur hochladen, wenn klar ist, wem die Kopie gehört
+      owner = me;
       persist();
       await ha.setUserData(USER_KEY, current);
     }

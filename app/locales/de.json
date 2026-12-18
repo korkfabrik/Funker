@@ -144,5 +144,6 @@
   "setup.channelHint": "Weitere Empfänger später in den Einstellungen.",
   "card.sentTo": "Gesendet an {to}",
   "edit.sentAt": "Gesendet {at}",
-  "edit.sent": "Gesendet"
+  "edit.sent": "Gesendet",
+  "settings.channelTwice": "Jeder Empfänger nur einmal."
 }

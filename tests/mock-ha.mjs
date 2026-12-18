@@ -103,9 +103,10 @@ const server = http.createServer(async (req, res) => {
     return json(res, 200, { type: 'create_entry', title: name });
   }
 
-  if (p === `/api/stt/${STT}`) {
+  if (p === `/api/stt/${STT}` || p === '/api/stt/stt.faster_whisper') {
     if (req.headers.authorization !== 'Bearer tok') return res.writeHead(401).end();
-    if (req.method === 'GET') return json(res, 200, { languages: ['de-DE', 'en-US', 'en-GB'], formats: ['wav', 'ogg'], codecs: ['pcm', 'opus'], sample_rates: [16000], bit_rates: [16], channels: [1] });
+    // Wie in echt: Whisper meldet Kürzel, die Cloud Sprache mit Land
+    if (req.method === 'GET') return json(res, 200, { languages: p.includes('faster_whisper') ? ['de', 'en'] : ['de-DE', 'en-US', 'en-GB'], formats: ['wav', 'ogg'], codecs: ['pcm', 'opus'], sample_rates: [16000], bit_rates: [16], channels: [1] });
     const body = await readBody(req);
     const sec = (body.length - 44) / 32000;
     const riff = body.subarray(0, 4).toString() === 'RIFF';

@@ -52,3 +52,16 @@ await settingsMod.loadRemote(fakeHa(anna));
 assert.equal(uploads.length, 1, 'für Anna nichts hochgeladen');
 assert.equal(settingsMod.isConfigured(), false, 'Anna startet ohne Stephans Einstellungen');
 console.log('OK   Kopie auf dem Gerät: nie für einen anderen Benutzer hochgeladen');
+
+// Benutzer unbekannt (Abfrage gescheitert): die Kopie auf dem Gerät nicht hochladen
+{
+  const m = await import('../app/settings.js');
+  m.setSettings(s);
+  const ups = [];
+  await m.loadRemote({ user: null, getUserData: async () => null, setUserData: async (k, v) => ups.push(v) });
+  assert.equal(ups.length, 0, 'ohne bekannten Benutzer nichts hochgeladen');
+  m.forgetDevice();
+  assert.equal(m.isConfigured(), false);
+  assert.equal(globalThis.localStorage.getItem('funker.settings'), null);
+  console.log('OK   Ohne bekannten Benutzer kein Hochladen, Abmelden vergisst die Kopie');
+}

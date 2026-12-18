@@ -144,5 +144,6 @@
   "setup.channelHint": "Add more recipients later in the settings.",
   "card.sentTo": "Sent to {to}",
   "edit.sentAt": "Sent {at}",
-  "edit.sent": "Sent"
+  "edit.sent": "Sent",
+  "settings.channelTwice": "Each recipient only once."
 }

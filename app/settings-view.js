@@ -156,9 +156,10 @@ function channelsPage(ctx) {
   }
   function save() {
     const channels = rows.filter((r) => r.sel.value).map((r) => ({ entity: r.sel.value, name: r.nm.value.trim() }));
-    error.hidden = channels.length > 0;
-    error.textContent = t('settings.needNotify');
-    if (channels.length) ctx.save({ channels });
+    const twice = new Set(channels.map((c) => c.entity)).size < channels.length;
+    error.textContent = !channels.length ? t('settings.needNotify') : twice ? t('settings.channelTwice') : '';
+    error.hidden = !error.textContent;
+    if (error.hidden) ctx.save({ channels });
   }
   return h('div', { class: 'stack' }, offlineNote(ctx), h('p', { class: 'field-hint' }, t('settings.channelsHint')), rows.map((r) => r.el), error);
 }
@@ -177,7 +178,9 @@ function sttPage(ctx) {
     if (!sttSel.value || !ctx.ha.online) return;
     try {
       const langs = (await ctx.ha.sttLanguages(sttSel.value)).sort();
-      const keep = getSettings().lang;
+      let keep = getSettings().lang;
+      // Die neue Spracherkennung kennt die gewählte Sprache nicht (z. B. de-DE bei Whisper): zurück auf "wie das Gerät"
+      if (keep && !langs.includes(keep)) { keep = null; ctx.save({ lang: '' }); }
       lang.replaceChildren(option('', t('settings.langAuto'), !keep), ...langs.map((l) => option(l, l, l === keep)));
     } catch { /* Sprachen nicht abrufbar, "wie Gerät" bleibt */ }
   };

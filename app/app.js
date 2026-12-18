@@ -4,7 +4,7 @@ import { Pipeline } from './pipeline.js';
 import { Mic } from './mic.js';
 import { LANG, t, formatDateTime, formatDuration, formatTime, formatDay } from './i18n.js';
 import { h, toast, openSheet } from './ui.js';
-import { getSettings, setSettings, isConfigured, loadRemote, saveRemote, onSettings, currentChannel, chooseChannel, MAX_CHANNELS, isBackupItem, backupData, parseBackup, sameSettings, backupTitle, ownBackup } from './settings.js';
+import { getSettings, setSettings, isConfigured, loadRemote, saveRemote, onSettings, currentChannel, chooseChannel, MAX_CHANNELS, forgetDevice, isBackupItem, backupData, parseBackup, sameSettings, backupTitle, ownBackup } from './settings.js';
 import { encode, decode, describe, markSent, sameNote, isExpired, ARCHIVE_DAYS } from './notes.js';
 import { buildMail } from './mail.js';
 import { APP_VERSION } from './version.js';
@@ -845,7 +845,11 @@ const settingsCtx = {
     toast(t('backup.imported'));
   },
   async logout() {
-    if (await confirmSheet({ title: t('settings.logout'), text: t('settings.logoutConfirm'), ok: t('settings.logout'), danger: true })) ha.logout();
+    if (!(await confirmSheet({ title: t('settings.logout'), text: t('settings.logoutConfirm'), ok: t('settings.logout'), danger: true }))) return;
+    // Was dem Benutzer gehört, bleibt nicht auf dem Gerät. Erscheinungsbild bleibt, Aufnahmen und offenes Abhaken auch.
+    forgetDevice();
+    for (const k of [SNAPSHOT_KEY, LATER_KEY]) localStorage.removeItem(k);
+    ha.logout();
   },
 };
 
