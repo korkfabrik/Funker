@@ -3,7 +3,7 @@
 // unter derselben Adresse läuft das HA-Frontend.
 // Home Assistant liefert /local mit einem Monat Browser-Cache aus und verbietet Ordner wie "./".
 // Darum: alle Dateien mit cache: 'reload' am Browser-Cache vorbei holen, und "./" nie direkt laden.
-const CACHE_VERSION = '0.12.0';
+const CACHE_VERSION = '0.12.1';
 const CACHE = `funker-${CACHE_VERSION}`;
 const ASSETS = [
   './index.html',
@@ -25,6 +25,9 @@ const ASSETS = [
   './style.css',
   './manifest.json',
   './apple-touch-icon.png',
+  './apple-touch-icon-152.png',
+  './apple-touch-icon-167.png',
+  './apple-touch-icon-1024.png',
   './icon-192.png',
   './icon-512.png',
   './icon-maskable-512.png',

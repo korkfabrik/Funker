@@ -8,7 +8,8 @@
     "setup": "npm install",
     "test": "node tests/audio.test.mjs && node tests/pipeline.test.mjs && node tests/notes.test.mjs && node tests/settings.test.mjs && node tests/assets.test.mjs && bash tests/run.sh e2e-test-page && bash tests/run.sh e2e-app",
     "screenshots": "node scripts/screenshots.cjs",
-    "banner": "node scripts/banner.cjs"
+    "banner": "node scripts/banner.cjs",
+    "icons": "node scripts/icons.cjs"
   },
   "devDependencies": {
     "ws": "8.21.3"

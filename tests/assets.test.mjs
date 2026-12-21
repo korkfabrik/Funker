@@ -42,3 +42,18 @@ const darkBg = css.match(/--bg:\s*(#[0-9A-Fa-f]{6})[^}]*?\}/g)?.map((m) => m.mat
 assert.ok(darkBg.includes(manifest.user_preferences?.color_scheme_dark?.theme_color), `dunkle Manifest-Farbe passt nicht zu --bg: ${darkBg}`);
 assert.ok(fs.readFileSync(path.join(app, 'index.html'), 'utf8').includes(`content="${manifest.user_preferences.color_scheme_dark.theme_color}" media="(prefers-color-scheme: dark)"`));
 console.log('OK   Manifest: dunkle Farbe für Android passt zum Dunkelmodus');
+
+// iPad nimmt 152 oder 167 px, iPhone 180. Jede Größe als eigene Datei, sonst rechnet iOS um und das Symbol wird unscharf.
+const pngSize = (f) => { const b = fs.readFileSync(path.join(app, f)); return [b.readUInt32BE(16), b.readUInt32BE(20)]; };
+for (const page of ['index.html', 'test.html']) {
+  const html = fs.readFileSync(path.join(app, page), 'utf8');
+  const icons = [...html.matchAll(/<link rel="apple-touch-icon" sizes="(\d+)x(\d+)" href="([^"]+)">/g)];
+  assert.deepEqual(icons.map((m) => Number(m[1])).sort((a, b) => a - b), [152, 167, 180, 1024], `${page}: Apple-Symbole in allen Größen`);
+  assert.ok(!/<link rel="apple-touch-icon" href=/.test(html), `${page}: Apple-Symbol ohne Größe`);
+  for (const [, w, h, f] of icons) {
+    assert.deepEqual(pngSize(f), [Number(w), Number(h)], `${f} hat nicht ${w}x${h}`);
+    assert.ok(assets.includes(`./${f}`), `${f} fehlt im Service Worker`);
+  }
+}
+for (const i of manifest.icons) assert.deepEqual(pngSize(i.src), i.sizes.split('x').map(Number), `${i.src} passt nicht zu ${i.sizes}`);
+console.log('OK   Symbole: jede Größe als eigene Datei, für iPad und iPhone');

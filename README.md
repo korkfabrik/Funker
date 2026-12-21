@@ -8,7 +8,7 @@ Funker is a small web app (PWA) that runs directly on your Home Assistant server
 
 [Deutsche Version](README.de.md)
 
-**Current version:** 0.12.0. Runs on Android and iPhone.
+**Current version:** 0.12.1. Runs on Android and iPhone.
 
 <p>
   <img src="docs/screenshots/en/main.png" width="200" alt="Open notes with recipient selection">
