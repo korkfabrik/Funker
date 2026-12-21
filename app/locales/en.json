@@ -145,5 +145,12 @@
   "card.sentTo": "Sent to {to}",
   "edit.sentAt": "Sent {at}",
   "edit.sent": "Sent",
-  "settings.channelTwice": "Each recipient only once."
+  "settings.channelTwice": "Each recipient only once.",
+  "search.open": "Search",
+  "search.close": "Close search",
+  "search.placeholder": "Search the archive",
+  "search.none": "No matches.",
+  "search.all": "All",
+  "search.tags": "Filter by recipient",
+  "search.count": "{n} of {of} notes"
 }

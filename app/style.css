@@ -191,7 +191,7 @@ button:focus-visible, select:focus-visible, textarea:focus-visible, input:focus-
 .app.in-settings .back-btn { display: grid; margin-left: -10px; }
 .app.in-settings .view-title { display: block; flex: 1; margin: 0; font-size: 22px; }
 .app.in-settings .brand, .app.in-settings #status, .app.in-settings #settingsBtn,
-.app.in-settings #notes, .app.in-settings .dock { display: none; }
+.app.in-settings #notes, .app.in-settings .dock, .app.in-settings #search, .app.in-settings #searchBtn { display: none; }
 .settings-view { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 8px 16px max(24px, env(safe-area-inset-bottom)); -webkit-overflow-scrolling: touch; }
 .settings-view[hidden] { display: none; }
 .menu-group { display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
@@ -229,3 +229,15 @@ button:focus-visible, select:focus-visible, textarea:focus-visible, input:focus-
 :root[data-theme=dark] .sent-to.c2 { background: #1E4D34; color: #CDEFD9; }
 :root[data-theme=dark] .sent-to.c3 { background: #5C3A00; color: #FFDDB0; }
 .sent-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0; }
+
+/* Suche im Archiv: Knopf oben oder nach unten ziehen */
+#searchBtn[aria-pressed=true] { background: var(--soft); color: var(--soft-text); }
+.search { padding: 4px 16px 8px; display: grid; gap: 8px; }
+.search-row { display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 0 4px 0 12px; border: 1.5px solid var(--line); border-radius: 23px; background: var(--card); color: var(--muted); }
+.search-row:focus-within { border-color: var(--accent); }
+.search-row svg { flex: none; }
+.search-row input { flex: 1; min-width: 0; border: 0; background: transparent; font-size: 16px; color: var(--text); padding: 0; }
+.search-row input:focus-visible { outline: none; }
+.search-row input::-webkit-search-cancel-button { display: none; }
+.search-row .icon-btn { width: 38px; height: 38px; color: var(--muted); }
+.tags .chip { flex: 0 0 auto; min-height: 34px; font-size: 14px; }

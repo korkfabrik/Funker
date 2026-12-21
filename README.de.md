@@ -8,18 +8,18 @@ Funker ist eine kleine Web-App (PWA), die direkt auf deinem Home-Assistant-Serve
 
 [English version](README.md)
 
-**Stand:** Version 0.11.1. Läuft auf Android und iPhone.
+**Stand:** Version 0.12.0. Läuft auf Android und iPhone.
 
 <p>
   <img src="docs/screenshots/de/main.png" width="200" alt="Offene Notizen mit Auswahl des Empfängers">
   <img src="docs/screenshots/de/recording.png" width="200" alt="Aufnahme, solange der Knopf gehalten wird">
   <img src="docs/screenshots/de/archive.png" width="200" alt="Archiv mit Badge für den Empfänger">
-  <img src="docs/screenshots/de/note.png" width="200" alt="Notiz mit Sendezeit und Empfänger">
+  <img src="docs/screenshots/de/search.png" width="200" alt="Suche im Archiv mit Filter nach Empfänger">
 </p>
 <p>
+  <img src="docs/screenshots/de/note.png" width="200" alt="Notiz mit Sendezeit und Empfänger">
   <img src="docs/screenshots/de/settings.png" width="200" alt="Einstellungen">
   <img src="docs/screenshots/de/recipients.png" width="200" alt="Bis zu drei Empfänger mit Namen">
-  <img src="docs/screenshots/de/main-dark.png" width="200" alt="Offene Notizen im Dunkelmodus">
   <img src="docs/screenshots/de/archive-dark.png" width="200" alt="Archiv im Dunkelmodus">
 </p>
 
@@ -29,7 +29,7 @@ Funker ist eine kleine Web-App (PWA), die direkt auf deinem Home-Assistant-Serve
 - **Sammeln, prüfen, senden:** Die Notizen stehen als Zeitleiste untereinander. Antippen öffnet den Text zum Korrigieren. "Alle senden" schickt sie als eine Mail über `notify.send_message`.
 - **Bis zu drei Empfänger:** jeder mit eigenem Namen wie Arbeit oder Privat, auf der Startseite mit einem Tipp gewählt und in den Einstellungen sortierbar. Gesendete Notizen tragen ein kleines Badge mit dem Empfänger, in der Liste und in der Detailansicht.
 - **Ohne Netz:** Aufnehmen geht auch offline. Der Text folgt, sobald Home Assistant erreichbar ist. "Später senden" schickt von selbst, wenn die Verbindung wieder da ist.
-- **Archiv:** Gesendete Notizen bleiben 30 Tage, sortiert nach Tag.
+- **Archiv:** Gesendete Notizen bleiben 30 Tage, sortiert nach Tag. Suche über die Lupe oder durch Ziehen nach unten, Filter nach Empfänger.
 - **Gespeichert in Home Assistant:** Die Notizen liegen in einer Local-To-do-Liste deiner Wahl. Offen heißt ungesendet, erledigt heißt Archiv. Nichts liegt auf fremden Servern.
 - **Einstellungen pro Benutzer:** gespeichert beim Home-Assistant-Benutzer, mit Sicherung in der Notizliste und als Datei zum Herunterladen. Ein neues Gerät übernimmt sie nach der Anmeldung.
 - **Außerdem:** hell und dunkel, Update-Hinweis mit Versionsnummer, Testseite für Mikrofon und Spracherkennung (`test.html`).

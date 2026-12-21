@@ -122,6 +122,13 @@ async function main() {
       await shot(page, 'note');
       await page.keyboard.press('Escape');
       await sleep(300);
+      // Suche mit Filter nach dem ersten Empfänger
+      await page.click('#searchBtn');
+      await page.click(`#tagFilter .chip[data-tag="${demo.channels[0].name}"]`);
+      await page.evaluate(() => document.activeElement.blur());
+      await sleep(300);
+      await shot(page, 'search');
+      await page.click('#searchClose');
       // Einstellungen
       await page.click('#archiveBtn');
       await page.click('#settingsBtn');
@@ -135,7 +142,6 @@ async function main() {
       await context.close();
 
       await fill(demo);
-      ({ context, page } = await open(browser, demo, 'dark'));
       await shot(page, 'main-dark');
       await page.click('#archiveBtn');
       await page.waitForSelector('#notes .sent-to');

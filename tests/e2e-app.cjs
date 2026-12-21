@@ -703,6 +703,75 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
   await context.close();
   ok('Einstellungsseiten: Spracherkennung und neue Liste sofort gespeichert, Sprache passend zur Spracherkennung, Empfänger nur einmal, Abmelden räumt auf');
 
+  // 23. Archiv durchsuchen: Knopf oben oder nach unten ziehen, Filter nach Empfänger
+  await mock('reset');
+  {
+    const day = (h) => { const d = new Date(); d.setHours(h, 0, 0, 0); const p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(h)}:00:00`; };
+    const sent = [['Angebot Kältetechnik prüfen', 'Arbeit', 8], ['Milch kaufen', 'Privat', 9], ['Angebot Fenster einholen', 'Privat', 10], ['Wartung Lüftung anfragen', 'Arbeit', 11]];
+    for (const [text, to, hour] of sent) {
+      await fetch(`${BASE}/__mock/add-item?${new URLSearchParams({ summary: text, status: 'completed', due: day(hour).replace(' ', 'T'), description: `${text}\n\n🎙 5s · ✉ ${day(hour)} · ${to}` })}`);
+    }
+  }
+  ({ page, context } = await open());
+  await ready(page);
+  assert.equal(await page.isHidden('#searchBtn'), true, 'Suchknopf nur im Archiv');
+  await page.click('#archiveBtn');
+  await page.waitForFunction(() => document.querySelectorAll('#notes .card').length === 4);
+  assert.equal(await page.isHidden('#search'), true);
+  await page.click('#searchBtn');
+  await page.waitForSelector('#search:not([hidden])');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'searchInput', 'Feld hat den Fokus');
+  await page.fill('#searchInput', 'angebot');
+  await page.waitForFunction(() => document.querySelectorAll('#notes .card').length === 2);
+  assert.match(await page.textContent('#notes .hint-top'), /2 von 4 Notizen/);
+  // Filter: Empfänger in der Reihenfolge, Privat schränkt weiter ein
+  assert.deepEqual(await page.$$eval('#tagFilter .chip', (b) => b.map((x) => x.textContent)), ['Alle', 'Arbeit', 'Privat']);
+  await page.click('#tagFilter .chip[data-tag="Privat"]');
+  await page.waitForFunction(() => document.querySelectorAll('#notes .card').length === 1);
+  assert.match(await page.textContent('#notes'), /Angebot Fenster/);
+  await page.fill('#searchInput', 'angebot kälte');
+  await page.waitForSelector('#notes .empty');
+  assert.match(await page.textContent('#notes'), /Keine Treffer/);
+  await page.fill('#searchInput', '');
+  await page.waitForFunction(() => document.querySelectorAll('#notes .card').length === 2);
+  await page.click('#tagFilter .chip[data-tag=""]');
+  await page.waitForFunction(() => document.querySelectorAll('#notes .card').length === 4);
+  // Schließen setzt alles zurück
+  await page.click('#tagFilter .chip[data-tag="Arbeit"]');
+  await page.waitForFunction(() => document.querySelectorAll('#notes .card').length === 2);
+  await page.click('#searchClose');
+  await page.waitForSelector('#search', { state: 'hidden' });
+  await page.waitForFunction(() => document.querySelectorAll('#notes .card').length === 4);
+  // Nach unten ziehen öffnet die Suche, auch mit dem Finger
+  const notesBox = await page.locator("#notes").boundingBox();
+  await page.mouse.move(notesBox.x + 200, notesBox.y + 60);
+  await page.mouse.down();
+  await page.mouse.move(notesBox.x + 200, notesBox.y + 160, { steps: 6 });
+  await page.mouse.up();
+  await page.waitForSelector('#search:not([hidden])');
+  assert.equal(await page.isHidden('.sheet-root.open'), true, 'Ziehen öffnet keine Notiz');
+  await page.click('#searchClose');
+  await page.waitForSelector('#search', { state: 'hidden' });
+  await page.evaluate(() => {
+    const el = document.getElementById('notes');
+    const touch = (y) => new Touch({ identifier: 1, target: el, clientX: 200, clientY: y });
+    el.dispatchEvent(new TouchEvent('touchstart', { touches: [touch(150)], bubbles: true }));
+    el.dispatchEvent(new TouchEvent('touchmove', { touches: [touch(240)], bubbles: true }));
+    el.dispatchEvent(new TouchEvent('touchend', { touches: [], bubbles: true }));
+  });
+  await page.waitForSelector('#search:not([hidden])');
+  // Zurück zu den Notizen: Suche zu, Suchknopf weg
+  await page.fill('#searchInput', 'milch');
+  await page.click('#archiveBtn');
+  await page.waitForFunction(() => !/#\/archiv$/.test(location.href));
+  assert.equal(await page.isHidden('#search'), true);
+  assert.equal(await page.isHidden('#searchBtn'), true);
+  await page.click('#archiveBtn');
+  await page.waitForFunction(() => document.querySelectorAll('#notes .card').length === 4);
+  assert.equal(await page.inputValue('#searchInput'), '');
+  await context.close();
+  ok('Archiv: Suche über Knopf und Ziehen, mehrere Wörter, Filter nach Empfänger, Schließen setzt zurück');
+
   assert.deepEqual(errors, []);
   await browser.close();
   console.log('Alle Schritte grün');

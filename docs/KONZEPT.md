@@ -34,6 +34,7 @@ Unterwegs Gedanken einsprechen, ohne zu tippen. Funker wandelt jede Aufnahme üb
 | Android-Leiste unten | Farbe aus `manifest.json`: `theme_color` hell, `user_preferences.color_scheme_dark` dunkel. Chrome übernimmt Änderungen am Manifest erst nach bis zu einem Tag |
 | Gesendet an | Beim Senden kommt der Empfänger in die Fußzeile des Eintrags (`🎙 4s · ✉ 2026-12-16 09:15:00 · Arbeit`). Im Archiv steht er als Badge unten rechts, in der Detailansicht oben mit der Sendezeit. Farbe nach Empfänger 1, 2, 3. Ältere Notizen ohne Empfänger zeigen kein Badge |
 | Archiv | Eigene Adresse `#/archiv`. Die Zurück-Taste von Android führt zu den Notizen und schließt die App nicht |
+| Suche im Archiv | Lupe oben rechts oder ganz oben nach unten ziehen. Jedes Wort muss im Text vorkommen. Darunter Filter nach Empfänger (Alle und jeder Name, der im Archiv vorkommt), nur wenn sich die Notizen darin unterscheiden. Schließen oder Verlassen des Archivs setzt Suche und Filter zurück |
 | Rot und Rückfrage | Abmelden und Aufnahme verwerfen sind rot und fragen nach. Liste wechseln fragt nach, wenn offene Notizen da sind. Löschen per Wischen hat Rückgängig |
 | Update-Hinweis | Nennt die neue Version, wie bei Merker |
 | Ohne Netz | Aufnehmen geht immer. Umgewandelt wird, sobald Verbindung besteht. "Senden" ohne Netz oder während noch umgewandelt wird plant das Senden: raus geht alles, was bis dahin aufgenommen war. Der Plan lässt sich aufheben |

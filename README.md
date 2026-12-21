@@ -8,18 +8,18 @@ Funker is a small web app (PWA) that runs directly on your Home Assistant server
 
 [Deutsche Version](README.de.md)
 
-**Current version:** 0.11.1. Runs on Android and iPhone.
+**Current version:** 0.12.0. Runs on Android and iPhone.
 
 <p>
   <img src="docs/screenshots/en/main.png" width="200" alt="Open notes with recipient selection">
   <img src="docs/screenshots/en/recording.png" width="200" alt="Recording while the button is held">
   <img src="docs/screenshots/en/archive.png" width="200" alt="Archive with a badge for the recipient">
-  <img src="docs/screenshots/en/note.png" width="200" alt="Note details with send time and recipient">
+  <img src="docs/screenshots/en/search.png" width="200" alt="Archive search with recipient filter">
 </p>
 <p>
+  <img src="docs/screenshots/en/note.png" width="200" alt="Note details with send time and recipient">
   <img src="docs/screenshots/en/settings.png" width="200" alt="Settings page">
   <img src="docs/screenshots/en/recipients.png" width="200" alt="Up to three named recipients">
-  <img src="docs/screenshots/en/main-dark.png" width="200" alt="Open notes in dark mode">
   <img src="docs/screenshots/en/archive-dark.png" width="200" alt="Archive in dark mode">
 </p>
 
@@ -29,7 +29,7 @@ Funker is a small web app (PWA) that runs directly on your Home Assistant server
 - **Collect, check, send:** notes collect as a timeline. Tap one to correct the text. "Send all" puts them into one email through `notify.send_message`.
 - **Up to three recipients:** give each one a name like Work or Home, pick it on the main screen with one tap and sort them in the settings. Sent notes show a small badge with the recipient, in the list and in the details.
 - **Offline:** recording works without a connection. The text follows as soon as Home Assistant is reachable, and "Send later" sends by itself once it is back.
-- **Archive:** sent notes stay 30 days, sorted by day.
+- **Archive:** sent notes stay 30 days, sorted by day. Search with the magnifier or by pulling down, filter by recipient.
 - **Stored in Home Assistant:** notes live in a Local To-do list of your choice. Open items are unsent, completed items are the archive. Nothing is stored on a foreign server.
 - **Settings per user:** saved with your Home Assistant user, with a backup in the notes list and as a file to download. A new device picks them up after login.
 - **More:** light and dark mode, update notice with version number, test page for microphone and speech recognition (`test.html`).

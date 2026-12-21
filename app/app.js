@@ -36,6 +36,9 @@ const S = {
   hidden: new Set(), // gelöscht, HA hat es noch nicht bestätigt
   entities: [],
   view: 'main',
+  searchOpen: false, // Suche im Archiv
+  query: '',
+  tag: null, // Filter nach Empfänger
   sending: false,
   subscribed: null,
   unsub: null,
@@ -428,10 +431,14 @@ function byDay(entries, always) {
 
 function renderNotes() {
   const box = $('notes');
+  const all = S.view === 'archive' ? haNotes().filter((n) => n.sent).sort((a, b) => b.startedAt - a.startedAt) : [];
+  renderSearch(all);
   if (S.view === 'archive') {
-    const sent = haNotes().filter((n) => n.sent).sort((a, b) => b.startedAt - a.startedAt);
-    if (!sent.length) { box.replaceChildren(h('p', { class: 'empty' }, t('archive.empty', { d: ARCHIVE_DAYS }))); return; }
-    box.replaceChildren(h('p', { class: 'hint-top' }, t('archive.hint', { d: ARCHIVE_DAYS })),
+    if (!all.length) { box.replaceChildren(h('p', { class: 'empty' }, t('archive.empty', { d: ARCHIVE_DAYS }))); return; }
+    const sent = all.filter(archiveMatch);
+    if (!sent.length) { box.replaceChildren(h('p', { class: 'empty' }, t('search.none'))); return; }
+    const filtered = sent.length < all.length;
+    box.replaceChildren(h('p', { class: 'hint-top' }, filtered ? t('search.count', { n: sent.length, of: all.length }) : t('archive.hint', { d: ARCHIVE_DAYS })),
       ...byDay(sent.map((n) => ({ ms: n.startedAt, el: noteCard(n) })), true));
     return;
   }
@@ -451,6 +458,80 @@ function renderNotes() {
   S.shown = cards.length;
   box.replaceChildren(...[setup, ...byDay(cards, false)].filter(Boolean));
   if (grew) box.scrollTop = box.scrollHeight;
+}
+
+/* ---------- Suche im Archiv ---------- */
+
+// Jedes Wort muss im Text vorkommen, Groß und klein egal. Dazu optional ein Empfänger.
+function archiveMatch(n) {
+  if (S.tag && n.sentTo !== S.tag) return false;
+  const text = (n.text || '').toLocaleLowerCase();
+  return (S.query || '').toLocaleLowerCase().split(/\s+/).filter(Boolean).every((w) => text.includes(w));
+}
+
+// Empfänger im Archiv: erst in der Reihenfolge der Einstellungen, dann ältere Namen nach dem Alphabet
+function archiveTags(all) {
+  const seen = new Set(all.map((n) => n.sentTo).filter(Boolean));
+  const ordered = getSettings().channels.map(channelName).filter((name) => seen.delete(name));
+  return [...ordered, ...[...seen].sort((a, b) => a.localeCompare(b))];
+}
+
+function renderSearch(all) {
+  const archive = S.view === 'archive';
+  const btn = $('searchBtn');
+  btn.hidden = !archive || !all.length;
+  btn.setAttribute('aria-pressed', String(Boolean(S.searchOpen)));
+  $('search').hidden = !archive || !S.searchOpen;
+  if ($('search').hidden) return;
+  const tags = archiveTags(all);
+  if (S.tag && !tags.includes(S.tag)) S.tag = null;
+  // Ein Filter lohnt erst, wenn sich die Notizen unterscheiden
+  const useful = tags.length > 1 || (tags.length === 1 && all.some((n) => n.sentTo !== tags[0]));
+  const box = $('tagFilter');
+  box.hidden = !useful;
+  if (!useful) return;
+  const chip = (label, tag) => h('button', {
+    class: 'chip', type: 'button', 'aria-pressed': String(S.tag === tag), 'data-tag': tag ?? '',
+    onclick: () => { S.tag = S.tag === tag ? null : tag; renderNotes(); },
+  }, label);
+  box.replaceChildren(chip(t('search.all'), null), ...tags.map((tag) => chip(tag, tag)));
+}
+
+function openSearch() {
+  if (S.view !== 'archive') return;
+  S.searchOpen = true;
+  renderNotes();
+  $('notes').scrollTop = 0;
+  $('searchInput').focus();
+}
+
+function closeSearch() {
+  const had = S.query || S.tag;
+  S.searchOpen = false;
+  S.query = '';
+  S.tag = null;
+  $('searchInput').value = '';
+  if (had || S.view === 'archive') renderNotes();
+}
+
+// Ganz oben im Archiv nach unten ziehen öffnet die Suche. Geöffnet wird beim Loslassen, damit iOS die Tastatur zeigt.
+function pullToSearch(el) {
+  let y0 = null;
+  let x0 = 0;
+  let pulled = false;
+  let skipClick = false;
+  const start = (x, y) => { pulled = false; x0 = x; y0 = S.view === 'archive' && !S.searchOpen && el.scrollTop <= 0 ? y : null; };
+  const move = (x, y) => { if (y0 !== null && y - y0 > 60 && y - y0 > Math.abs(x - x0) * 1.5) pulled = true; };
+  const end = () => { y0 = null; if (pulled) { pulled = false; openSearch(); return true; } return false; };
+  el.addEventListener('touchstart', (e) => start(e.touches[0].clientX, e.touches[0].clientY), { passive: true });
+  el.addEventListener('touchmove', (e) => move(e.touches[0].clientX, e.touches[0].clientY), { passive: true });
+  el.addEventListener('touchend', end);
+  el.addEventListener('touchcancel', () => { y0 = null; pulled = false; });
+  // Maus am Rechner: dasselbe mit gedrückter Taste
+  el.addEventListener('pointerdown', (e) => { skipClick = false; if (e.pointerType === 'mouse') start(e.clientX, e.clientY); });
+  el.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse' && e.buttons) move(e.clientX, e.clientY); });
+  el.addEventListener('pointerup', (e) => { if (e.pointerType === 'mouse' && end()) skipClick = true; });
+  el.addEventListener('click', (e) => { if (skipClick) { skipClick = false; e.stopPropagation(); e.preventDefault(); } }, true);
 }
 
 function renderDock() {
@@ -783,7 +864,7 @@ function showRoute(force = false) {
   $('viewTitle').textContent = route.settings ? pageTitle(route.page) : '';
   if (!route.settings) {
     const view = route.archive ? 'archive' : 'main';
-    if (view !== S.view) { S.view = view; $('notes').scrollTop = 0; }
+    if (view !== S.view) { S.view = view; $('notes').scrollTop = 0; if (S.searchOpen || S.query || S.tag) closeSearch(); }
     render();
     return;
   }
@@ -901,9 +982,22 @@ async function onOnline() {
 }
 
 $('settingsBtn').addEventListener('click', () => navigate('#/einstellungen'));
+$('searchBtn').addEventListener('click', () => { if (S.searchOpen) closeSearch(); else openSearch(); });
+$('searchClose').addEventListener('click', closeSearch);
+$('searchInput').addEventListener('input', (e) => { S.query = e.target.value; renderNotes(); });
+$('searchInput').addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') { e.stopPropagation(); closeSearch(); }
+  if (e.key === 'Enter') e.target.blur();
+});
+pullToSearch($('notes'));
 $('backBtn').addEventListener('click', goUp);
 $('backBtn').setAttribute('aria-label', t('common.back'));
 $('settingsBtn').setAttribute('aria-label', t('settings.title'));
+$('searchBtn').setAttribute('aria-label', t('search.open'));
+$('searchClose').setAttribute('aria-label', t('search.close'));
+$('searchInput').setAttribute('placeholder', t('search.placeholder'));
+$('searchInput').setAttribute('aria-label', t('search.placeholder'));
+$('tagFilter').setAttribute('aria-label', t('search.tags'));
 document.documentElement.lang = LANG;
 $('sendBtn').addEventListener('click', askSend);
 $('archiveBtn').addEventListener('click', () => { if (S.view === 'archive') goUp(); else navigate('#/archiv'); });
