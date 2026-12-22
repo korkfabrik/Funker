@@ -24,7 +24,7 @@ Unterwegs Gedanken einsprechen, ohne zu tippen. Funker wandelt jede Aufnahme üb
 | Update | Wie Merker: `ha/funker_update.sh` per `shell_command`, ausgelöst von der GitHub-Integration |
 | Aufnahme | Gedrückt halten. Unter 1 s wird verworfen. Wegziehen und loslassen bricht ab. Höchstens 3 min, Countdown ab 2:30 |
 | Oberfläche | Oben eine Zeitleiste (Uhrzeit, Punkt, Text, älteste oben). Unten eine große runde Taste, darunter Archiv und "Alle n senden" (Entwurf A mit Leiste aus 7) |
-| Mikrofon | Bleibt offen, solange die App sichtbar ist, damit der Anfang nicht fehlt |
+| Mikrofon | Geht erst beim Drücken auf. Die Aufnahme beginnt, sobald es läuft (Taste wird rot, kurzes Vibrieren). 15 s nach der letzten Aufnahme und im Hintergrund wieder zu. Ohne Echounterdrückung: mit ihr schaltet Chrome auf Android in den Telefonie-Modus und Musik springt vom Bluetooth-Kopfhörer auf den Lautsprecher |
 | Spracherkennung | `/api/stt/<entity>` in HA, Standard `stt.home_assistant_cloud`, WAV 16 kHz mono 16 bit. Die Cloud kürzt Aufnahmen über rund 60 s ohne Fehler (Test auf Android). Darum schneidet die App schon beim Sprechen an Pausen (15 bis 40 s, höchstens 45 s) und schickt fertige Stücke sofort, 2 gleichzeitig |
 | Ohne Netz | Audio bleibt in IndexedDB auf dem Gerät, bis der Text da ist. Danach wird das Audio gelöscht |
 | Ablage | Eigene Local-To-do-Liste, von der App angelegt und in der App gewählt. Offen = noch nicht gesendet, erledigt = Archiv |

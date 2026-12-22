@@ -660,6 +660,17 @@ let recStart = 0;
 let cancelled = false;
 let tick = 0;
 let ended = null;
+// Mikrofon nur bei Bedarf: geht beim Drücken auf, die Aufnahme beginnt, sobald es läuft.
+// Nach einer kurzen Pause wieder zu, damit es anderen Apps (Musik über Bluetooth) nicht im Weg ist.
+const MIC_IDLE_MS = 15000;
+let wantRec = false; // gedrückt, Mikrofon geht gerade auf
+let micGranted = false;
+let idleClose = 0;
+const micReady = () => mic.state === 'on' || (mic.state === 'off' && micGranted);
+function scheduleMicClose() {
+  clearTimeout(idleClose);
+  idleClose = setTimeout(() => { if (!session && !wantRec) mic.close(); }, MIC_IDLE_MS);
+}
 
 function renderHold() {
   const label = $('holdLabel');
@@ -667,22 +678,49 @@ function renderHold() {
   hold.classList.toggle('rec', Boolean(session));
   hold.classList.toggle('cancel', Boolean(session) && cancelled);
   hold.classList.toggle('denied', mic.state === 'denied');
-  hold.classList.toggle('idle', mic.state === 'on' && !session);
+  hold.classList.toggle('idle', micReady() && !session && !wantRec);
   if (session) {
     label.textContent = cancelled ? t('hold.cancel') : t('hold.recording');
     return;
   }
   time.textContent = '';
-  label.textContent = { on: t('hold.idle'), opening: t('hold.opening'), denied: t('hold.denied'), off: t('hold.enable') }[mic.state];
+  label.textContent = wantRec ? t('hold.opening') : micReady() ? t('hold.idle')
+    : { opening: t('hold.opening'), denied: t('hold.denied'), off: t('hold.enable') }[mic.state];
 }
 
-mic.addEventListener('state', () => { if (mic.state !== 'on' && session) stopRecording('mic'); renderHold(); });
+mic.addEventListener('state', () => {
+  if (mic.state !== 'on' && session) stopRecording('mic');
+  if (mic.state === 'on') {
+    micGranted = true;
+    if (wantRec) { wantRec = false; beginRecording(); } else if (!session) scheduleMicClose();
+  } else if (mic.state !== 'opening') {
+    wantRec = false;
+  }
+  renderHold();
+});
 
 function startRecording(e) {
-  if (session) return;
-  if (mic.state !== 'on') { if (mic.state !== 'opening') mic.open(); return; }
+  if (session || wantRec) return;
   e.preventDefault();
   hold.setPointerCapture?.(e.pointerId);
+  clearTimeout(idleClose);
+  if (mic.state === 'on') { beginRecording(); return; }
+  if (mic.state === 'denied') return;
+  wantRec = true;
+  renderHold();
+  if (mic.state !== 'opening') mic.open();
+}
+
+// Losgelassen, bevor das Mikrofon lief: keine Aufnahme
+function releaseEarly() {
+  if (!wantRec) return false;
+  wantRec = false;
+  scheduleMicClose();
+  renderHold();
+  return true;
+}
+
+function beginRecording() {
   mic.resume();
   recStart = Date.now();
   cancelled = false;
@@ -718,6 +756,7 @@ async function stopRecording(reason) {
   hold.classList.remove('warn');
   navigator.vibrate?.(8);
   renderHold();
+  scheduleMicClose();
   if (wasCancelled) { await s.cancel(); render(); return; }
   const id = await s.end();
   if (!id) toast(t('rec.short'));
@@ -728,22 +767,25 @@ async function stopRecording(reason) {
 
 hold.addEventListener('pointerdown', startRecording);
 hold.addEventListener('pointermove', moveRecording);
-hold.addEventListener('pointerup', () => stopRecording('up'));
-hold.addEventListener('pointercancel', () => stopRecording('system'));
+hold.addEventListener('pointerup', () => { if (!releaseEarly()) stopRecording('up'); });
+hold.addEventListener('pointercancel', () => { if (!releaseEarly()) stopRecording('system'); });
 hold.addEventListener('contextmenu', (e) => e.preventDefault());
 hold.addEventListener('keydown', (e) => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat && mic.state !== 'on') mic.open(); });
 
-async function autoOpenMic() {
-  if (mic.state !== 'off') return;
-  if ((await mic.permission()) === 'granted') mic.open();
+// Nur nachsehen, ob das Mikrofon erlaubt ist. Geöffnet wird es erst beim Drücken.
+async function checkMic() {
+  micGranted = (await mic.permission()) === 'granted';
+  renderHold();
 }
 
 document.addEventListener('visibilitychange', async () => {
   if (document.hidden) {
     if (session) await stopRecording('background');
+    wantRec = false;
+    clearTimeout(idleClose);
     mic.close();
   } else {
-    autoOpenMic();
+    checkMic();
     pipeline.kick();
     render();
   }
@@ -1008,7 +1050,7 @@ async function start() {
   showRoute();
   initUpdate((reload, version) => toast(version ? t('update.availableVersion', { v: version }) : t('update.available'), { action: t('update.reload'), onAction: reload, ms: 600000 }));
   await pipeline.init();
-  autoOpenMic();
+  checkMic();
   render();
   // Startschutz in boot.js: die App läuft
   window.__funkerReady = true;

@@ -772,6 +772,44 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
   await context.close();
   ok('Archiv: Suche über Knopf und Ziehen, mehrere Wörter, Filter nach Empfänger, Schließen setzt zurück');
 
+  // 24. Mikrofon nur beim Drücken, ohne Echounterdrückung (sonst Telefonie-Modus auf Android, Musik springt vom Kopfhörer auf den Lautsprecher)
+  await mock('reset');
+  {
+    const context = await browser.newContext({ locale: 'de-DE', viewport: { width: 390, height: 844 }, permissions: ['microphone'], serviceWorkers: 'block' });
+    await context.addInitScript(() => {
+      window.__mics = [];
+      const orig = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+      navigator.mediaDevices.getUserMedia = async (c) => { const st = await orig(c); window.__mics.push({ c, st }); return st; };
+    });
+    const page = await context.newPage();
+    page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+    await page.goto(APP);
+    await ready(page);
+    await wait(800);
+    assert.equal(await page.evaluate(() => window.__mics.length), 0, 'Start öffnet kein Mikrofon');
+    assert.equal(await page.textContent('#holdLabel'), 'Gedrückt halten und sprechen');
+    await holdFor(page, 1500);
+    await page.waitForFunction(() => document.querySelectorAll('#notes .card').length === 1, null, { timeout: 15000 });
+    const mic = await page.evaluate(() => ({ n: window.__mics.length, ec: window.__mics[0].c.audio.echoCancellation, live: window.__mics[0].st.getAudioTracks()[0].readyState }));
+    assert.deepEqual(mic, { n: 1, ec: false, live: 'live' }, 'beim Drücken geöffnet, ohne Echounterdrückung, kurz offen für die nächste Aufnahme');
+    // Zweite Aufnahme direkt danach nutzt dasselbe Mikrofon
+    await holdFor(page, 1500);
+    await page.waitForFunction(() => document.querySelectorAll('#notes .card').length === 2, null, { timeout: 15000 });
+    assert.equal(await page.evaluate(() => window.__mics.length), 1);
+    // Nach der Pause wieder zu
+    await page.waitForFunction(() => window.__mics[0].st.getAudioTracks()[0].readyState === 'ended', null, { timeout: 20000 });
+    await page.waitForSelector('#hold.idle');
+    assert.equal(await page.textContent('#holdLabel'), 'Gedrückt halten und sprechen');
+    // Kurz tippen: Mikrofon geht auf, aber keine Aufnahme
+    const box = await page.locator('#hold').boundingBox();
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await wait(1200);
+    assert.equal(await page.locator('#notes .card').count(), 2, 'Tippen nimmt nichts auf');
+    assert.equal(await page.isVisible('#hold.rec'), false);
+    await context.close();
+  }
+  ok('Mikrofon: erst beim Drücken, ohne Echounterdrückung, nach 15 s Pause wieder zu');
+
   assert.deepEqual(errors, []);
   await browser.close();
   console.log('Alle Schritte grün');

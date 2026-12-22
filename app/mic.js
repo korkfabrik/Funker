@@ -1,4 +1,6 @@
-// Mikrofon: bleibt offen, solange die App sichtbar ist, damit der Anfang einer Aufnahme nicht fehlt.
+// Mikrofon: geht erst beim Drücken auf und nach kurzer Pause wieder zu (Steuerung in app.js).
+// Ohne Echounterdrückung: Mit ihr schaltet Chrome auf Android in den Telefonie-Modus,
+// dann wandert laufende Musik vom Bluetooth-Kopfhörer auf den Lautsprecher.
 // Liefert Blöcke mit der Abtastrate des Geräts an `sink`.
 export class Mic extends EventTarget {
   state = 'off'; // off, opening, on, denied
@@ -27,7 +29,7 @@ export class Mic extends EventTarget {
       this.#ctx ??= new (globalThis.AudioContext || globalThis.webkitAudioContext)();
       this.#ctx.resume().catch(() => {});
       this.#stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
+        audio: { echoCancellation: false, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
       });
     } catch (err) {
       this.#set(err?.name === 'NotAllowedError' || err?.name === 'SecurityError' ? 'denied' : 'off');
@@ -50,6 +52,8 @@ export class Mic extends EventTarget {
     this.#node?.disconnect();
     if (this.#node) this.#node.onaudioprocess = null;
     this.#stream = this.#source = this.#node = undefined;
+    // Ohne laufenden Ton gibt Android die Audioausgabe ganz frei
+    this.#ctx?.suspend().catch(() => {});
     if (this.state !== 'denied') this.#set('off');
   }
 }
