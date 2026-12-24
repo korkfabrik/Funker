@@ -26,19 +26,19 @@ assert.ok(!sameSettings(s, { ...s, channels: [{ entity: 'notify.a', name: 'Priva
 console.log('OK   Sicherung in der Liste erkannt, Notizen nicht');
 
 // Je Benutzer eine Sicherung
-const stephan = { id: 'u1', name: 'Stephan' };
+const max = { id: 'u1', name: 'Max' };
 const anna = { id: 'u2', name: 'Anna' };
 const item = (u, title) => ({ uid: title, summary: title, description: JSON.stringify(backupData(s, u)) });
-const mine = item(stephan, backupTitle('Stephan'));
+const mine = item(max, backupTitle('Max'));
 const hers = item(anna, backupTitle('Anna'));
 const old = item(null, BACKUP_TITLE);
-assert.equal(backupTitle('Stephan'), 'Funker Einstellungen · Stephan');
-assert.deepEqual(backupOwner(mine.description), stephan);
+assert.equal(backupTitle('Max'), 'Funker Einstellungen · Max');
+assert.deepEqual(backupOwner(mine.description), max);
 assert.equal(backupOwner(old.description), null);
 assert.ok(isBackupItem(mine) && isBackupItem(hers) && isBackupItem(old));
-assert.equal(ownBackup([hers, old, mine], stephan), mine, 'eigene zuerst');
-assert.equal(ownBackup([hers, old], stephan), old, 'sonst die ältere ohne Benutzer');
-assert.equal(ownBackup([hers], stephan), null, 'nie die eines anderen');
+assert.equal(ownBackup([hers, old, mine], max), mine, 'eigene zuerst');
+assert.equal(ownBackup([hers, old], max), old, 'sonst die ältere ohne Benutzer');
+assert.equal(ownBackup([hers], max), null, 'nie die eines anderen');
 console.log('OK   Sicherung je Benutzer: eigene, sonst ältere, nie fremde');
 
 // Kopie auf dem Gerät gehört einem Benutzer: für einen anderen nicht hochladen
@@ -46,11 +46,11 @@ const settingsMod = await import('../app/settings.js');
 settingsMod.setSettings(s);
 const uploads = [];
 const fakeHa = (user, remote = null) => ({ user, getUserData: async () => remote, setUserData: async (k, v) => uploads.push([user.id, v]) });
-await settingsMod.loadRemote(fakeHa(stephan));
+await settingsMod.loadRemote(fakeHa(max));
 assert.equal(uploads.length, 1, 'eigene Kopie wird hochgeladen, wenn HA nichts hat');
 await settingsMod.loadRemote(fakeHa(anna));
 assert.equal(uploads.length, 1, 'für Anna nichts hochgeladen');
-assert.equal(settingsMod.isConfigured(), false, 'Anna startet ohne Stephans Einstellungen');
+assert.equal(settingsMod.isConfigured(), false, 'Anna startet ohne Maxs Einstellungen');
 console.log('OK   Kopie auf dem Gerät: nie für einen anderen Benutzer hochgeladen');
 
 // Benutzer unbekannt (Abfrage gescheitert): die Kopie auf dem Gerät nicht hochladen

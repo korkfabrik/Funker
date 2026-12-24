@@ -52,7 +52,7 @@ async function token() {
 async function connect() {
   const info = $('info');
   try {
-    auth = await getAuth({ hassUrl: location.origin, saveTokens, loadTokens });
+    auth = await getAuth({ hassUrl: location.origin, saveTokens, loadTokens, limitHassInstance: true });
     cleanCallbackUrl();
     conn = await createConnection({ auth });
   } catch (err) {

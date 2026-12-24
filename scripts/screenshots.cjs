@@ -14,7 +14,7 @@ const mock = (p) => fetch(`${BASE}/__mock/${p}`).then((r) => r.json());
 const DEMO = {
   de: {
     locale: 'de-DE',
-    channels: [{ entity: 'notify.sharkx_work', name: 'Arbeit' }, { entity: 'notify.mobile_app_pixel', name: 'Privat' }],
+    channels: [{ entity: 'notify.work_mail', name: 'Arbeit' }, { entity: 'notify.mobile_app_pixel', name: 'Privat' }],
     open: [
       ['08:42', 38, 'Angebot Kältetechnik für Halle 3 nochmal mit Herrn Krause abstimmen, Liefertermin Februar prüfen.'],
       ['12:15', 112, 'Idee für das Dashboard: PV-Überschuss oben groß anzeigen, darunter Speicher und Verbrauch.'],
@@ -28,7 +28,7 @@ const DEMO = {
   },
   en: {
     locale: 'en-GB',
-    channels: [{ entity: 'notify.sharkx_work', name: 'Work' }, { entity: 'notify.mobile_app_pixel', name: 'Home' }],
+    channels: [{ entity: 'notify.work_mail', name: 'Work' }, { entity: 'notify.mobile_app_pixel', name: 'Home' }],
     open: [
       ['08:42', 38, 'Check the cooling quote for hall 3 with Mr Krause again, confirm delivery in February.'],
       ['12:15', 112, 'Dashboard idea: show solar surplus big at the top, battery and usage below.'],

@@ -29,7 +29,7 @@ Funker ist eine PWA für Sprachnotizen mit Home Assistant (HA). Sie liegt auf de
 
 1. Version in `app/version.js` erhöhen. Fehler beheben: letzte Stelle. Neue Funktion: mittlere Stelle.
 2. Tests: `npm test`. Am Ende müssen alle grün sein. Neue Funktion bekommt einen Test.
-3. Committen und direkt nach `main` pushen (Freigabe des Besitzers gilt dauerhaft). Nur mit grünen Tests, denn HA holt `main` automatisch.
+3. Committen und direkt nach `main` pushen (Freigabe des Besitzers gilt dauerhaft). Nur mit grünen Tests, denn HA meldet jeden neuen Stand von `main` und installiert ihn auf Knopfdruck.
 
 ## Technik
 

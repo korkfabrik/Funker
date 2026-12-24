@@ -16,8 +16,8 @@ let lists, userData, user, calls, sttCalls, sttFail, sttDelay, failNext, failSer
 function reset({ withList = true } = {}) {
   lists = withList ? { 'todo.funker': { name: 'Funker', items: [] } } : {};
   // Benutzerdaten je Benutzer, wie in HA
-  user = { id: 'u1', name: 'Stephan' };
-  userData = { u1: withList ? { funker_settings: { list: 'todo.funker', notify: 'notify.sharkx_work', stt: STT, lang: null } } : {} };
+  user = { id: 'u1', name: 'Max' };
+  userData = { u1: withList ? { funker_settings: { list: 'todo.funker', notify: 'notify.work_mail', stt: STT, lang: null } } : {} };
   fakeVersion = null;
   calls = []; sttCalls = []; sttFail = 0; sttDelay = 0; failNext = false; failService = {}; notAdmin = false; seq = 0; flows = {}; refuseUntil = 0;
 }
@@ -34,7 +34,7 @@ function states() {
     ...Object.entries(lists).map(([id, l]) => ({ entity_id: id, state: open(l), attributes: { friendly_name: l.name, supported_features: 127 } })),
     { entity_id: STT, state: 'unknown', attributes: { friendly_name: 'Home Assistant Cloud' } },
     { entity_id: 'stt.faster_whisper', state: 'unknown', attributes: { friendly_name: 'faster-whisper' } },
-    { entity_id: 'notify.sharkx_work', state: 'unknown', attributes: { friendly_name: 'SharkX Work' } },
+    { entity_id: 'notify.work_mail', state: 'unknown', attributes: { friendly_name: 'Work Mail' } },
     { entity_id: 'notify.mobile_app_pixel', state: 'unknown', attributes: { friendly_name: 'Pixel' } },
   ];
 }

@@ -1,6 +1,6 @@
 // Kapselt home-assistant-js-websocket: Anmeldung, Verbindung, Dienste, Spracherkennung.
 // Alle anderen Module sprechen nie direkt mit der Bibliothek.
-import { getAuth, createConnection, subscribeEntities, callService, ERR_INVALID_AUTH } from './vendor/haws.js';
+import { getAuth, createConnection, subscribeEntities, callService, ERR_INVALID_AUTH, ERR_INVALID_AUTH_CALLBACK } from './vendor/haws.js';
 
 const TOKEN_KEY = 'funker.tokens';
 
@@ -18,6 +18,9 @@ function cleanCallbackUrl() {
   history.replaceState(history.state, '', url.pathname + url.search + url.hash);
 }
 
+// Rückkehr vom Login, die nicht zu diesem Home Assistant passt, abgelaufen oder unlesbar ist (alter oder gefälschter Link)
+const isBadCallback = (err) => err === ERR_INVALID_AUTH || err === ERR_INVALID_AUTH_CALLBACK || err?.name === 'SyntaxError' || err?.name === 'InvalidCharacterError';
+
 export class HA {
   #listeners = new Set();
   #status = 'connecting';
@@ -34,13 +37,15 @@ export class HA {
   }
 
   async #authenticate() {
-    const options = { hassUrl: location.origin, saveTokens, loadTokens };
+    // limitHassInstance: Die Rückkehr vom Login gilt nur für genau diesen Home Assistant. Sonst könnte ein präparierter Link
+    // die Anmeldung gegen die eines fremden Servers tauschen.
+    const options = { hassUrl: location.origin, saveTokens, loadTokens, limitHassInstance: true };
     try {
       return await getAuth(options);
     } catch (err) {
-      if (err !== ERR_INVALID_AUTH) throw err;
+      if (!isBadCallback(err)) throw err;
+      // Nur die Adresse aufräumen. Eine gespeicherte Anmeldung bleibt, ohne sie geht es zum Login.
       cleanCallbackUrl();
-      saveTokens(null);
       return getAuth(options);
     }
   }
