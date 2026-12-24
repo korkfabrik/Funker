@@ -6,6 +6,7 @@ export class Mic extends EventTarget {
   state = 'off'; // off, opening, on, denied
   sink = null;
   #ctx; #stream; #source; #node;
+  #run = 0; // zählt jedes Öffnen und Schließen, damit ein überholtes Öffnen sich selbst verwirft
 
   get sampleRate() { return this.#ctx?.sampleRate ?? 48000; }
 
@@ -24,28 +25,38 @@ export class Mic extends EventTarget {
 
   async open() {
     if (this.state === 'on' || this.state === 'opening') return;
+    const run = ++this.#run;
     this.#set('opening');
+    let stream;
     try {
       this.#ctx ??= new (globalThis.AudioContext || globalThis.webkitAudioContext)();
       this.#ctx.resume().catch(() => {});
-      this.#stream = await navigator.mediaDevices.getUserMedia({
+      stream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: false, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
       });
     } catch (err) {
+      if (run !== this.#run) return;
       this.#set(err?.name === 'NotAllowedError' || err?.name === 'SecurityError' ? 'denied' : 'off');
       return;
     }
+    // Inzwischen geschlossen (App gewechselt): Mikrofon sofort wieder freigeben
+    if (run !== this.#run) { stream.getTracks().forEach((t) => t.stop()); return; }
+    this.#stream = stream;
     this.#source = this.#ctx.createMediaStreamSource(this.#stream);
     this.#node = this.#ctx.createScriptProcessor(4096, 1, 1);
     this.#node.onaudioprocess = (e) => this.sink?.(new Float32Array(e.inputBuffer.getChannelData(0)));
     this.#source.connect(this.#node);
     this.#node.connect(this.#ctx.destination);
     // iOS beendet das Mikrofon, wenn die App im Hintergrund war oder ein Anruf kommt
-    this.#stream.getAudioTracks()[0]?.addEventListener('ended', () => this.close());
+    this.#stream.getAudioTracks()[0]?.addEventListener('ended', () => { if (this.#stream === stream) this.close(); });
     this.#set('on');
   }
 
+  // Nach einer Ablehnung wieder erlaubt: die nächste Aufnahme darf es versuchen
+  clearDenied() { if (this.state === 'denied') this.#set('off'); }
+
   close() {
+    this.#run++;
     this.sink = null;
     this.#stream?.getTracks().forEach((t) => t.stop());
     this.#source?.disconnect();

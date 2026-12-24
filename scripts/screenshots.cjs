@@ -142,7 +142,7 @@ async function main() {
       await context.close();
 
       await fill(demo);
-      await shot(page, 'main-dark');
+      ({ context, page } = await open(browser, demo, 'dark'));
       await page.click('#archiveBtn');
       await page.waitForSelector('#notes .sent-to');
       await sleep(300);

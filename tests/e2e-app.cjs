@@ -752,6 +752,15 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
   assert.equal(await page.isHidden('.sheet-root.open'), true, 'Ziehen öffnet keine Notiz');
   await page.click('#searchClose');
   await page.waitForSelector('#search', { state: 'hidden' });
+  // Ziehen und wieder zurückschieben öffnet nichts
+  await page.mouse.move(notesBox.x + 200, notesBox.y + 60);
+  await page.mouse.down();
+  await page.mouse.move(notesBox.x + 200, notesBox.y + 160, { steps: 6 });
+  await page.mouse.move(notesBox.x + 200, notesBox.y + 65, { steps: 6 });
+  await page.mouse.up();
+  assert.equal(await page.isHidden('#search'), true, 'Zurückgenommenes Ziehen öffnet die Suche nicht');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.querySelector('.sheet-root.open'));
   await page.evaluate(() => {
     const el = document.getElementById('notes');
     const touch = (y) => new Touch({ identifier: 1, target: el, clientX: 200, clientY: y });
@@ -809,6 +818,80 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
     await context.close();
   }
   ok('Mikrofon: erst beim Drücken, ohne Echounterdrückung, nach 15 s Pause wieder zu');
+
+  // 25. Mikrofon geht langsam auf oder wird abgelehnt
+  await mock('reset');
+  {
+    const context = await browser.newContext({ locale: 'de-DE', viewport: { width: 390, height: 844 }, permissions: ['microphone'], serviceWorkers: 'block' });
+    await context.addInitScript(() => {
+      window.__mics = [];
+      window.__calls = 0;
+      window.__delay = 0;
+      window.__deny = false;
+      const orig = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+      navigator.mediaDevices.getUserMedia = async (c) => {
+        window.__calls++;
+        const { __delay: delay, __deny: deny } = window;
+        await new Promise((r) => setTimeout(r, delay));
+        if (deny) throw new DOMException('nein', 'NotAllowedError');
+        const st = await orig(c);
+        window.__mics.push(st.getAudioTracks()[0]);
+        return st;
+      };
+      window.__hide = (hidden) => {
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+        document.dispatchEvent(new Event('visibilitychange'));
+      };
+    });
+    const page = await context.newPage();
+    page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+    await page.goto(APP);
+    await ready(page);
+    const b = await page.locator('#hold').boundingBox();
+    const cx = b.x + b.width / 2, cy = b.y + b.height / 2;
+    const press = async () => { await page.mouse.move(cx, cy); await page.mouse.down(); };
+    const live = () => page.evaluate(() => window.__mics.filter((x) => x.readyState === 'live').length);
+    // Abgelehnt: der nächste Druck versucht es wieder
+    await page.evaluate(() => { window.__deny = true; });
+    await press();
+    await page.waitForSelector('#hold.denied');
+    await page.mouse.up();
+    await page.evaluate(() => { window.__deny = false; });
+    await holdFor(page, 1500);
+    await page.waitForFunction(() => document.querySelectorAll('#notes .card').length === 1, null, { timeout: 15000 });
+    // Abgelehnt, in den Einstellungen erlaubt, zurück in die App: Hinweis weg
+    await page.evaluate(() => { window.__hide(true); window.__hide(false); window.__deny = true; });
+    await press();
+    await page.waitForSelector('#hold.denied');
+    await page.mouse.up();
+    await page.evaluate(() => { window.__deny = false; window.__hide(true); window.__hide(false); });
+    await page.waitForSelector('#hold.idle:not(.denied)');
+    // App gewechselt, während das Mikrofon aufgeht: es bleibt zu, auch wenn danach neu gedrückt wird
+    await page.evaluate(() => { window.__delay = 600; });
+    await press();
+    await page.evaluate(() => window.__hide(true));
+    await page.mouse.up();
+    await wait(1000);
+    assert.equal(await live(), 0, 'im Hintergrund geht kein Mikrofon auf');
+    await page.evaluate(() => window.__hide(false));
+    await press();
+    await page.evaluate(() => { window.__hide(true); window.__hide(false); });
+    await page.mouse.up();
+    await holdFor(page, 1200);
+    assert.equal(await live(), 1, 'nur ein Mikrofon offen');
+    await page.waitForFunction(() => document.querySelectorAll('#notes .card').length === 2, null, { timeout: 15000 });
+    // Weggezogen, während das Mikrofon aufgeht: Loslassen verwirft
+    await page.evaluate(() => { window.__hide(true); window.__hide(false); });
+    await press();
+    await page.mouse.move(cx, b.y - 200);
+    await page.waitForSelector('#hold.rec.cancel');
+    await wait(1300);
+    await page.mouse.up();
+    await wait(1000);
+    assert.equal(await page.locator('#notes .card').count(), 2, 'Weggezogen heißt verworfen');
+    await context.close();
+  }
+  ok('Mikrofon: nach Ablehnung neu versuchen, App-Wechsel beim Öffnen lässt nichts offen, Wegziehen beim Öffnen verwirft');
 
   assert.deepEqual(errors, []);
   await browser.close();

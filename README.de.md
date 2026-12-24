@@ -8,7 +8,7 @@ Funker ist eine kleine Web-App (PWA), die direkt auf deinem Home-Assistant-Serve
 
 [English version](README.md)
 
-**Stand:** Version 0.12.2. Läuft auf Android und iPhone.
+**Stand:** Version 0.12.3. Läuft auf Android und iPhone.
 
 <p>
   <img src="docs/screenshots/de/main.png" width="200" alt="Offene Notizen mit Auswahl des Empfängers">

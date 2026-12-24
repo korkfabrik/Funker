@@ -521,7 +521,8 @@ function pullToSearch(el) {
   let pulled = false;
   let skipClick = false;
   const start = (x, y) => { pulled = false; x0 = x; y0 = S.view === 'archive' && !S.searchOpen && el.scrollTop <= 0 ? y : null; };
-  const move = (x, y) => { if (y0 !== null && y - y0 > 60 && y - y0 > Math.abs(x - x0) * 1.5) pulled = true; };
+  // Bei jeder Bewegung neu: wer wieder nach oben schiebt, nimmt es zurück
+  const move = (x, y) => { pulled = y0 !== null && y - y0 > 60 && y - y0 > Math.abs(x - x0) * 1.5; };
   const end = () => { y0 = null; if (pulled) { pulled = false; openSearch(); return true; } return false; };
   el.addEventListener('touchstart', (e) => start(e.touches[0].clientX, e.touches[0].clientY), { passive: true });
   el.addEventListener('touchmove', (e) => move(e.touches[0].clientX, e.touches[0].clientY), { passive: true });
@@ -665,6 +666,7 @@ let ended = null;
 const MIC_IDLE_MS = 15000;
 let wantRec = false; // gedrückt, Mikrofon geht gerade auf
 let micGranted = false;
+let pointer = null; // letzte Stelle des Fingers, auch solange das Mikrofon noch aufgeht
 let idleClose = 0;
 const micReady = () => mic.state === 'on' || (mic.state === 'off' && micGranted);
 function scheduleMicClose() {
@@ -704,8 +706,9 @@ function startRecording(e) {
   e.preventDefault();
   hold.setPointerCapture?.(e.pointerId);
   clearTimeout(idleClose);
+  pointer = { x: e.clientX, y: e.clientY };
   if (mic.state === 'on') { beginRecording(); return; }
-  if (mic.state === 'denied') return;
+  // Auch nach einer Ablehnung neu versuchen, vielleicht ist es inzwischen erlaubt
   wantRec = true;
   renderHold();
   if (mic.state !== 'opening') mic.open();
@@ -723,7 +726,7 @@ function releaseEarly() {
 function beginRecording() {
   mic.resume();
   recStart = Date.now();
-  cancelled = false;
+  cancelled = pointerOutside();
   ended = null;
   session = pipeline.startSession(recStart, mic.sampleRate);
   mic.sink = (block) => session?.feed(block);
@@ -739,10 +742,17 @@ function beginRecording() {
   renderHold();
 }
 
-function moveRecording(e) {
-  if (!session) return;
+function pointerOutside() {
+  const { x, y } = pointer;
   const r = hold.getBoundingClientRect();
-  const out = e.clientX < r.left - CANCEL_PX || e.clientX > r.right + CANCEL_PX || e.clientY < r.top - CANCEL_PX || e.clientY > r.bottom + CANCEL_PX;
+  return x < r.left - CANCEL_PX || x > r.right + CANCEL_PX || y < r.top - CANCEL_PX || y > r.bottom + CANCEL_PX;
+}
+
+function moveRecording(e) {
+  if (!session && !wantRec) return;
+  pointer = { x: e.clientX, y: e.clientY };
+  if (!session) return;
+  const out = pointerOutside();
   if (out !== cancelled) { cancelled = out; renderHold(); }
 }
 
@@ -775,15 +785,18 @@ hold.addEventListener('keydown', (e) => { if ((e.key === ' ' || e.key === 'Enter
 // Nur nachsehen, ob das Mikrofon erlaubt ist. Geöffnet wird es erst beim Drücken.
 async function checkMic() {
   micGranted = (await mic.permission()) === 'granted';
+  if (micGranted) mic.clearDenied();
   renderHold();
 }
 
 document.addEventListener('visibilitychange', async () => {
   if (document.hidden) {
-    if (session) await stopRecording('background');
+    // Mikrofon sofort zu, nicht erst nach dem Speichern: sonst träfe es eine schon neu begonnene Aufnahme
+    const stopped = session ? stopRecording('background') : null;
     wantRec = false;
     clearTimeout(idleClose);
     mic.close();
+    await stopped;
   } else {
     checkMic();
     pipeline.kick();
