@@ -114,13 +114,13 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
   assert.equal(await page.locator('#notes .tl-item .tl-time').count(), 2);
   await page.click('#sendBtn');
   await page.waitForSelector('#confirmSend');
-  assert.match(await page.textContent('.sheet'), /2 Notizen an SharkX Work senden\?/);
+  assert.match(await page.textContent('.sheet'), /2 Notizen an Work Mail senden\?/);
   await page.click('#confirmSend');
-  await page.waitForFunction(() => document.getElementById('toast').textContent.includes('2 Notizen an SharkX Work gesendet'));
+  await page.waitForFunction(() => document.getElementById('toast').textContent.includes('2 Notizen an Work Mail gesendet'));
   const calls = await mock('calls');
   const mail = calls.find((c) => c.domain === 'notify');
   assert.equal(mail.service, 'send_message');
-  assert.equal(mail.entity, 'notify.sharkx_work');
+  assert.equal(mail.entity, 'notify.work_mail');
   assert.equal(mail.data.title, 'Sprachnotizen (2)');
   const lines = mail.data.message.split('\n\n');
   assert.equal(lines.length, 3);
@@ -128,7 +128,7 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
   assert.match(lines[1], /\nErkannt \d\.\d Sekunden\.$/);
   assert.match(lines[2], /^Gesendet von Funker · 2 Notizen · 0:0\d Min\.$/);
   await until(async () => (await (await fetch(`${BASE}/__mock/items`)).json()).every((i) => i.status === 'completed'), 10000);
-  for (const i of await mock('items')) assert.match(i.description, /\n\n🎙 \d+s · ✉ \d{4}-\d\d-\d\d \d\d:\d\d:\d\d · SharkX Work$/, 'Sendezeit und Empfänger im Eintrag');
+  for (const i of await mock('items')) assert.match(i.description, /\n\n🎙 \d+s · ✉ \d{4}-\d\d-\d\d \d\d:\d\d:\d\d · Work Mail$/, 'Sendezeit und Empfänger im Eintrag');
   assert.equal((await page.textContent('#sendBtn')).trim(), 'Senden');
   assert.equal(await page.getAttribute('#archiveBtn', 'aria-label'), 'Gesendet (2)');
   assert.equal((await page.textContent('#archiveBtn')).trim(), '2');
@@ -139,15 +139,15 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
   await page.waitForFunction(() => document.querySelectorAll('#notes .card').length === 2);
   assert.match(await page.textContent('#notes'), /Gesendete Notizen der letzten 30 Tage/);
   // Badge unten rechts: an wen gesendet, auch in HA festgehalten
-  assert.deepEqual(await page.$$eval('#notes .card .sent-to', (els) => els.map((e) => [e.textContent, e.className])), [['SharkX Work', 'sent-to c1'], ['SharkX Work', 'sent-to c1']]);
-  assert.ok((await mock('items')).every((i) => / · ✉ [\d-]+ [\d:]+ · SharkX Work$/.test(i.description)), 'Empfänger in HA');
+  assert.deepEqual(await page.$$eval('#notes .card .sent-to', (els) => els.map((e) => [e.textContent, e.className])), [['Work Mail', 'sent-to c1'], ['Work Mail', 'sent-to c1']]);
+  assert.ok((await mock('items')).every((i) => / · ✉ [\d-]+ [\d:]+ · Work Mail$/.test(i.description)), 'Empfänger in HA');
   assert.equal(await page.getAttribute('#archiveBtn', 'aria-label'), 'Zurück');
   await page.screenshot({ path: `${SHOTS}/app-archive.png` });
   assert.match(page.url(), /#\/archiv$/);
   // Detailansicht zeigt dasselbe Badge
   await page.click('#notes .card');
   await page.waitForSelector('.sheet-root.open .sent-line .sent-to');
-  assert.equal(await page.textContent('.sheet-root.open .sent-to'), 'SharkX Work');
+  assert.equal(await page.textContent('.sheet-root.open .sent-to'), 'Work Mail');
   assert.match(await page.textContent('.sheet-root.open .sent-line'), /^Gesendet \d\d:\d\d/);
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => !document.querySelector('.sheet-root'));
@@ -310,7 +310,7 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
   assert.match(await page.textContent('.sheet'), /1 Notiz an .* senden\?/);
   assert.match(await page.textContent('.sheet'), /1 Notiz konnte nicht umgewandelt werden und bleibt hier\./);
   await page.click('#confirmSend');
-  await page.waitForFunction(() => document.getElementById('toast').textContent.includes('1 Notiz an SharkX Work gesendet'));
+  await page.waitForFunction(() => document.getElementById('toast').textContent.includes('1 Notiz an Work Mail gesendet'));
   assert.equal(await cards(page).count(), 1, 'die gescheiterte Karte bleibt');
   await context.close();
   ok('Gescheiterte Notiz sperrt das Senden nicht und bleibt stehen');
@@ -458,7 +458,7 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
   await page.click('#menu-empfaenger');
   await page.waitForSelector('#setNotify0');
   assert.match(page.url(), /#\/einstellungen\/empfaenger$/);
-  assert.equal(await page.inputValue('#setNotify0'), 'notify.sharkx_work', 'alter Empfänger übernommen');
+  assert.equal(await page.inputValue('#setNotify0'), 'notify.work_mail', 'alter Empfänger übernommen');
   assert.equal(await page.locator('#setSave').count(), 0, 'speichert sofort, ohne Knopf');
   await page.fill('#setNotifyName0', 'Arbeit');
   await page.selectOption('#setNotify1', 'notify.mobile_app_pixel');
@@ -473,7 +473,7 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
   await page.click('#backBtn');
   await page.waitForSelector('#channels:not([hidden])');
   const saved = (await mock('calls')).filter((c) => c.service === 'set_user_data').at(-1).data.value;
-  assert.deepEqual(saved.channels, [{ entity: 'notify.sharkx_work', name: 'Arbeit' }, { entity: 'notify.mobile_app_pixel', name: 'Privat' }]);
+  assert.deepEqual(saved.channels, [{ entity: 'notify.work_mail', name: 'Arbeit' }, { entity: 'notify.mobile_app_pixel', name: 'Privat' }]);
   assert.deepEqual(await page.$$eval('#channels .chip', (els) => els.map((e) => [e.textContent, e.getAttribute('aria-pressed')])), [['Arbeit', 'true'], ['Privat', 'false']]);
   await page.click('#channels .chip[data-entity="notify.mobile_app_pixel"]');
   assert.equal(await page.getAttribute('#channels .chip[data-entity="notify.mobile_app_pixel"]', 'aria-pressed'), 'true');
@@ -534,9 +534,9 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
   ({ page, context } = await open('?backoff=100,100,100,100'));
   await ready(page);
   // Sicherung liegt als erledigter Eintrag in der Liste und ist keine Notiz
-  await until(async () => (await (await fetch(`${BASE}/__mock/items?all=1`)).json()).some((i) => i.summary === 'Funker Einstellungen · Stephan' && i.status === 'completed'), 10000);
-  const backupItem = (await mock('items?all=1')).find((i) => i.summary === 'Funker Einstellungen · Stephan');
-  assert.deepEqual(JSON.parse(backupItem.description).settings.channels, [{ entity: 'notify.sharkx_work', name: '' }]);
+  await until(async () => (await (await fetch(`${BASE}/__mock/items?all=1`)).json()).some((i) => i.summary === 'Funker Einstellungen · Max' && i.status === 'completed'), 10000);
+  const backupItem = (await mock('items?all=1')).find((i) => i.summary === 'Funker Einstellungen · Max');
+  assert.deepEqual(JSON.parse(backupItem.description).settings.channels, [{ entity: 'notify.work_mail', name: '' }]);
   assert.match(await page.textContent('#notes'), /Noch keine Notizen/);
   assert.equal(await page.textContent('#archiveCount'), '');
   // Ohne Verbindung: aufnehmen, Senden planen
@@ -547,12 +547,12 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
   assert.equal(await page.isDisabled('#sendBtn'), false, 'Senden geht auch ohne Netz');
   await page.click('#sendBtn');
   await page.waitForSelector('#confirmOk');
-  assert.match(await page.textContent('.sheet-root.open'), /1 Notiz an SharkX Work senden, sobald sie umgewandelt ist/);
+  assert.match(await page.textContent('.sheet-root.open'), /1 Notiz an Work Mail senden, sobald sie umgewandelt ist/);
   await page.click('#confirmOk');
   await page.waitForFunction(() => document.getElementById('sendLabel').textContent === 'Senden geplant');
   assert.equal((await mock('calls')).filter((c) => c.domain === 'notify').length, 0);
   // Nach dem Wiederverbinden: umwandeln, speichern, senden, abhaken
-  await page.waitForFunction(() => document.getElementById('toast').textContent.includes('1 Notiz an SharkX Work gesendet'), null, { timeout: 25000 });
+  await page.waitForFunction(() => document.getElementById('toast').textContent.includes('1 Notiz an Work Mail gesendet'), null, { timeout: 25000 });
   const sentMails = (await mock('calls')).filter((c) => c.domain === 'notify');
   assert.equal(sentMails.length, 1);
   assert.match(sentMails[0].data.message, /Erkannt/);
@@ -595,7 +595,7 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
   await page.waitForFunction(() => document.getElementById('toast').textContent.includes('Einstellungen übernommen'));
   const savedNow = (await mock('calls')).filter((c) => c.service === 'set_user_data').at(-1).data.value;
   assert.deepEqual(savedNow.channels, [{ entity: 'notify.mobile_app_pixel', name: 'Handy' }]);
-  await until(async () => (await (await fetch(`${BASE}/__mock/items?all=1`)).json()).some((i) => i.summary === 'Funker Einstellungen · Stephan' && i.description.includes('Handy')), 10000);
+  await until(async () => (await (await fetch(`${BASE}/__mock/items?all=1`)).json()).some((i) => i.summary === 'Funker Einstellungen · Max' && i.description.includes('Handy')), 10000);
   // Falsche Datei wird abgelehnt
   await page.setInputFiles('#backupFile', { name: 'x.json', mimeType: 'application/json', buffer: Buffer.from('{"foo":1}') });
   await page.waitForFunction(() => document.getElementById('toast').textContent.includes('keine Sicherung'));
@@ -615,21 +615,21 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
 
   // 21. Einstellungen gehören dem Benutzer: Name in den Einstellungen, Sicherung je Benutzer, fremde Kopie auf dem Gerät nie hochladen
   await mock('reset');
-  const legacy = JSON.stringify({ app: 'funker', saved: '2026-12-01T10:00:00Z', settings: { list: 'todo.funker', channels: [{ entity: 'notify.sharkx_work', name: '' }], stt: 'stt.home_assistant_cloud', lang: null } });
+  const legacy = JSON.stringify({ app: 'funker', saved: '2026-12-01T10:00:00Z', settings: { list: 'todo.funker', channels: [{ entity: 'notify.work_mail', name: '' }], stt: 'stt.home_assistant_cloud', lang: null } });
   await fetch(`${BASE}/__mock/add-item?summary=${encodeURIComponent('Funker Einstellungen')}&description=${encodeURIComponent(legacy)}`);
   ({ page, context } = await open());
   await ready(page);
   // Ältere Sicherung ohne Benutzer wird zur eigenen, kein zweiter Eintrag
   await until(async () => {
     const b = (await (await fetch(`${BASE}/__mock/items?all=1`)).json()).filter((i) => i.summary.startsWith('Funker Einstellungen'));
-    return b.length === 1 && b[0].summary === 'Funker Einstellungen · Stephan' && b[0].status === 'completed';
+    return b.length === 1 && b[0].summary === 'Funker Einstellungen · Max' && b[0].status === 'completed';
   }, 10000);
-  assert.deepEqual(JSON.parse((await mock('items?all=1'))[0].description).user, { id: 'u1', name: 'Stephan' });
+  assert.deepEqual(JSON.parse((await mock('items?all=1'))[0].description).user, { id: 'u1', name: 'Max' });
   await page.click('#settingsBtn');
   await page.waitForSelector('#userName');
-  assert.equal(await page.textContent('#userName'), 'Stephan');
+  assert.equal(await page.textContent('#userName'), 'Max');
   await page.click('#menu-sichern');
-  assert.match(await page.textContent('#settingsView'), /Funker Einstellungen · Stephan/);
+  assert.match(await page.textContent('#settingsView'), /Funker Einstellungen · Max/);
   await page.click('#backBtn');
   await page.click('#backBtn');
   await page.waitForSelector('#notes', { state: 'visible' });
@@ -640,9 +640,9 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
   await page.waitForSelector('#status.online');
   await page.waitForSelector('.sheet-root.open #setSave', { timeout: 15000 });
   assert.match(await page.locator('.sheet-root.open').last().textContent(), /^Einrichten/, 'Anna richtet selbst ein');
-  assert.doesNotMatch(await page.textContent('body'), /Sicherung gefunden/, 'Stephans Sicherung wird Anna nicht angeboten');
+  assert.doesNotMatch(await page.textContent('body'), /Sicherung gefunden/, 'Maxs Sicherung wird Anna nicht angeboten');
   const annaCalls = (await mock('calls')).slice(before).filter((c) => c.service === 'set_user_data');
-  assert.deepEqual(annaCalls, [], 'Stephans Kopie wird nicht für Anna hochgeladen');
+  assert.deepEqual(annaCalls, [], 'Maxs Kopie wird nicht für Anna hochgeladen');
   await context.close();
   ok('Benutzer: Name in den Einstellungen, Sicherung je Benutzer, ältere übernommen, fremde Kopie auf dem Gerät nie hochgeladen');
 
@@ -685,7 +685,7 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
   // Derselbe Empfänger zweimal: Hinweis, nichts gespeichert
   await page.click('#menu-empfaenger');
   const savesBefore = (await mock('calls')).filter((c) => c.service === 'set_user_data').length;
-  await page.selectOption('#setNotify1', 'notify.sharkx_work');
+  await page.selectOption('#setNotify1', 'notify.work_mail');
   await page.waitForSelector('#settingsView .form-error:not([hidden])');
   assert.match(await page.textContent('#settingsView .form-error'), /nur einmal/);
   assert.equal((await mock('calls')).filter((c) => c.service === 'set_user_data').length, savesBefore);
@@ -693,7 +693,7 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
   await page.waitForSelector('#settingsView .form-error', { state: 'hidden' });
   await page.click('#backBtn');
   // Abmelden vergisst, was dem Benutzer gehört. Erscheinungsbild bleibt.
-  await page.evaluate(() => { localStorage.setItem('funker.sendLater', JSON.stringify({ entity: 'notify.sharkx_work', at: 1 })); localStorage.setItem('funker.channel', 'notify.sharkx_work'); localStorage.setItem('funker.theme', 'dark'); });
+  await page.evaluate(() => { localStorage.setItem('funker.sendLater', JSON.stringify({ entity: 'notify.work_mail', at: 1 })); localStorage.setItem('funker.channel', 'notify.work_mail'); localStorage.setItem('funker.theme', 'dark'); });
   await page.click('#logoutBtn');
   await page.waitForSelector('#confirmOk.danger-fill');
   await Promise.all([page.waitForEvent('load'), page.click('#confirmOk')]);
@@ -892,6 +892,54 @@ const texts = async (page) => (await cards(page).locator('.card-text').allInnerT
     await context.close();
   }
   ok('Mikrofon: nach Ablehnung neu versuchen, App-Wechsel beim Öffnen lässt nichts offen, Wegziehen beim Öffnen verwirft');
+
+  // 26. Präparierte Links beim Login: fremder Server, unlesbar, ungültiger Code. Dazu die Content-Security-Policy.
+  {
+    const EVIL = 'http://localhost:8124';
+    const hits = [];
+    const evil = require('node:http').createServer((req, res) => {
+      hits.push(`${req.method} ${req.url}`);
+      req.resume();
+      res.writeHead(200, { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ access_token: 'fremd', refresh_token: 'fremd', expires_in: 1800 }));
+    });
+    await new Promise((resolve) => evil.listen(8124, resolve));
+    const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64');
+    const callback = (state) => `?auth_callback=1&code=abc&state=${encodeURIComponent(state)}`;
+    await mock('reset');
+    ({ page, context } = await open());
+    await ready(page);
+    const tokens = () => page.evaluate(() => JSON.parse(localStorage.getItem('funker.tokens')));
+    const logins = [];
+    page.on('request', (r) => { if (r.url().includes('/auth/authorize')) logins.push(r.url()); });
+    for (const state of [encode({ hassUrl: EVIL, clientId: `${BASE}/` }), '%%%', Buffer.from('kein json').toString('base64')]) {
+      await page.goto(APP + callback(state));
+      await ready(page);
+      assert.equal((await tokens()).hassUrl, BASE);
+      assert.equal((await tokens()).access_token, 'tok');
+      assert.ok(!page.url().includes('auth_callback'));
+    }
+    await page.route('**/auth/token', (route) => route.fulfill({ status: 400, contentType: 'application/json', body: '{"error":"invalid_request"}' }), { times: 1 });
+    await page.goto(APP + callback(encode({ hassUrl: BASE, clientId: `${BASE}/` })));
+    await ready(page);
+    assert.equal((await tokens()).access_token, 'tok', 'ungültiger Code meldet nicht ab');
+    assert.deepEqual(logins, [], 'kein neuer Login nötig');
+    const before = errors.length;
+    const blocked = await page.evaluate(async (url) => {
+      const script = document.createElement('script');
+      script.textContent = 'window.__eingeschleust = true';
+      document.body.append(script);
+      const reached = await fetch(url).then(() => true, () => false);
+      return { inline: window.__eingeschleust === true, reached };
+    }, `${EVIL}/daten`);
+    await wait(200);
+    errors.splice(before); // die beiden gewollten Meldungen der Content-Security-Policy
+    assert.deepEqual(blocked, { inline: false, reached: false });
+    assert.deepEqual(hits, [], 'der fremde Server wurde gefragt');
+    await context.close();
+    evil.close();
+  }
+  ok('Präparierte Links ändern die Anmeldung nicht, die Content-Security-Policy sperrt fremde Skripte und Server');
 
   assert.deepEqual(errors, []);
   await browser.close();

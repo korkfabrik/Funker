@@ -105,7 +105,7 @@ export async function saveRemote(ha) {
 /* Sicherung: dieselben Einstellungen als JSON, als erledigter Eintrag in der Liste und als Datei zum Herunterladen */
 export const BACKUP_TITLE = 'Funker Einstellungen';
 
-// Je Benutzer ein Eintrag: "Funker Einstellungen · Stephan". Ältere Sicherungen haben keinen Namen.
+// Je Benutzer ein Eintrag: "Funker Einstellungen · Max". Ältere Sicherungen haben keinen Namen.
 export const backupTitle = (name) => (name ? `${BACKUP_TITLE} · ${name}` : BACKUP_TITLE);
 
 export const isBackupItem = (item) => (item?.summary === BACKUP_TITLE || item?.summary?.startsWith(`${BACKUP_TITLE} · `))

@@ -8,7 +8,7 @@ Funker is a small web app (PWA) that runs directly on your Home Assistant server
 
 [Deutsche Version](README.de.md)
 
-**Current version:** 0.12.3. Runs on Android and iPhone.
+**Current version:** 0.12.4. Runs on Android and iPhone.
 
 <p>
   <img src="docs/screenshots/en/main.png" width="200" alt="Open notes with recipient selection">
@@ -53,9 +53,9 @@ Funker is a small web app (PWA) that runs directly on your Home Assistant server
 
 To update, replace the files. Funker shows "Version … available" and reloads on tap.
 
-### Automatic updates from GitHub
+### Updates from GitHub
 
-`ha/funker_update.sh` downloads the latest version from this repository into `/config/www/funker`. Together with the GitHub integration in Home Assistant, Funker updates itself whenever a new commit lands on `main`. Step by step guide (German): [ha/EINRICHTEN.md](ha/EINRICHTEN.md). The short version:
+`ha/funker_update.sh` downloads the latest version from this repository into `/config/www/funker`. Together with the GitHub integration in Home Assistant, you get a notification for every new commit on `main` and install it with a tap. Nothing is installed without you. Step by step guide (German): [ha/EINRICHTEN.md](ha/EINRICHTEN.md). The short version:
 
 ```yaml
 # configuration.yaml
@@ -63,7 +63,7 @@ shell_command:
   funker_update: "sh /config/scripts/funker_update.sh"
 ```
 
-Then call `shell_command.funker_update` from a script, a button or an automation.
+Then call `shell_command.funker_update` from a script or a button.
 
 ## Privacy
 

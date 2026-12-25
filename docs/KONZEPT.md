@@ -21,7 +21,7 @@ Unterwegs Gedanken einsprechen, ohne zu tippen. Funker wandelt jede Aufnahme üb
 | Name, Symbol | Funker, Funkgerät "Klassisch" in Lavendel (`#D9D2F5` Grund, `#2E2463` Gerät), Vorlage `design/icon.svg` |
 | Ort | PWA unter `/config/www/funker/`, Adresse `https://<ha>/local/funker/` |
 | Anmeldung | HA-Login (OAuth) wie bei Merker und Essensplaner, kein Long-Lived-Token |
-| Update | Wie Merker: `ha/funker_update.sh` per `shell_command`, ausgelöst von der GitHub-Integration |
+| Update | Wie Merker: `ha/funker_update.sh` per `shell_command`. Die GitHub-Integration meldet neue Stände, installiert wird erst per Tipp |
 | Aufnahme | Gedrückt halten. Unter 1 s wird verworfen. Wegziehen und loslassen bricht ab. Höchstens 3 min, Countdown ab 2:30 |
 | Oberfläche | Oben eine Zeitleiste (Uhrzeit, Punkt, Text, älteste oben). Unten eine große runde Taste, darunter Archiv und "Alle n senden" (Entwurf A mit Leiste aus 7) |
 | Mikrofon | Geht erst beim Drücken auf. Die Aufnahme beginnt, sobald es läuft (Taste wird rot, kurzes Vibrieren). 15 s nach der letzten Aufnahme und im Hintergrund wieder zu. Ohne Echounterdrückung: mit ihr schaltet Chrome auf Android in den Telefonie-Modus und Musik springt vom Bluetooth-Kopfhörer auf den Lautsprecher |
@@ -29,7 +29,7 @@ Unterwegs Gedanken einsprechen, ohne zu tippen. Funker wandelt jede Aufnahme üb
 | Ohne Netz | Audio bleibt in IndexedDB auf dem Gerät, bis der Text da ist. Danach wird das Audio gelöscht |
 | Ablage | Eigene Local-To-do-Liste, von der App angelegt und in der App gewählt. Offen = noch nicht gesendet, erledigt = Archiv |
 | Eintrag | Titel: Uhrzeit und erste Worte. Beschreibung: ganzer Text. Fälligkeit: Aufnahmezeitpunkt |
-| Senden | Direkt aus der App: `notify.send_message` an die gewählte Entität (bei Stephan `notify.sharkx_work`). Erst nach Erfolg werden die Einträge erledigt |
+| Senden | Direkt aus der App: `notify.send_message` an die gewählte Entität. Erst nach Erfolg werden die Einträge erledigt |
 | Empfänger | Bis zu drei `notify`-Entitäten mit eigenem Namen, Reihenfolge per Pfeil. Bei mehr als einem Schnellwahl über "Senden" in dieser Reihenfolge. Der erste ist vorgewählt, die Wahl merkt sich jedes Gerät |
 | Android-Leiste unten | Farbe aus `manifest.json`: `theme_color` hell, `user_preferences.color_scheme_dark` dunkel. Chrome übernimmt Änderungen am Manifest erst nach bis zu einem Tag |
 | Gesendet an | Beim Senden kommt der Empfänger in die Fußzeile des Eintrags (`🎙 4s · ✉ 2026-12-16 09:15:00 · Arbeit`). Im Archiv steht er als Badge unten rechts, in der Detailansicht oben mit der Sendezeit. Farbe nach Empfänger 1, 2, 3. Ältere Notizen ohne Empfänger zeigen kein Badge |
